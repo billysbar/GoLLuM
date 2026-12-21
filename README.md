@@ -1,0 +1,106 @@
+# GoLLuM
+
+*It keeps every prompt. Its precious.*
+
+GoLLuM puts your prompt and output history on top of a real Claude Code or
+GitHub Copilot CLI session, and keeps a permanent, searchable archive of both.
+
+```
+╭─ Prompts (3) ────────────╮╭─ Output ───────────────────────────────╮
+│  ✓ add a config file     ││why is the build failing?               │
+│    14:02 · 1m 12s        ││14:05 · 48s · 7 tools, 1 failed         │
+│▌ ⠹ why is the build fai… ││                                        │
+│▌   14:05 · 48s · 7 tools ││▸ 6 tool calls  1 failed                │
+╰──────────────────────────╯╰────────────────────────────────────────╯
+ the real, unmodified agent runs down here
+ ❯
+```
+
+The agent itself is untouched, so approvals, slash commands, diffs and updates
+all work as normal. GoLLuM only reads its session files.
+
+## Install
+
+Needs Go 1.27+, [tmux](https://github.com/tmux/tmux) 3.5+ and at least one of
+the two agents. Developed on macOS; Linux should work but is untested.
+
+```sh
+brew install tmux
+go build -o gollum .     # then put it somewhere on your PATH
+```
+
+## Use
+
+| Command | |
+|---|---|
+| `gollum [args...]` | Start Claude Code with history on top; arguments are passed on |
+| `gollum copilot [args...]` | The same for Copilot CLI |
+| `gollum browse`, `gollum copilot browse` | Browse and search every archived session |
+| `gollum sync`, `gollum copilot sync` | Update the archive now |
+| `gollum view <file.jsonl>` | Open one session file |
+
+These keys work anywhere:
+
+| Key | |
+|---|---|
+| `F2`, or click | Switch between history and agent |
+| `F3` | Zoom the current pane |
+| `F4` | Hide or show the history |
+| `F5` / `F6`, or drag | Resize; the size is remembered |
+
+These work in the history pane:
+
+| Key | |
+|---|---|
+| `↑` `↓` | Choose a prompt, or scroll the output |
+| `←` `→` | Move between prompts and output |
+| `PgUp` `PgDn` | Scroll the output |
+| `/` | Filter by prompt or output; `Esc` clears |
+| `Tab` then `Enter`, or click | Open one tool call or diff |
+| `t` | Open or close everything |
+| `y` / `c` | Copy the reply / a code block (repeat `c` for earlier blocks) |
+| `<` `>` | Change the list width |
+
+## Configure
+
+Optional, in `~/.config/gollum/config.json`:
+
+```json
+{
+  "archive": true,
+  "keys": { "switch": "F2", "zoom": "F3", "hide": "F4", "shrink": "F5", "grow": "F6" }
+}
+```
+
+Keys use tmux names, such as `M-h` for Option-H. In iTerm2 that needs the left
+Option key set to `Esc+`.
+
+## Your data
+
+- Archives live in `~/.local/share/gollum/`: `history.db` for Claude Code and
+  `history-copilot.db` for Copilot. Delete a file to forget that history.
+- They hold full transcripts, **including any secrets that appeared in a
+  session**. Only your user can read them, but they are not encrypted.
+- GoLLuM itself makes no network requests.
+- Archived sessions survive the agent deleting its own copy.
+
+## Limits
+
+- Session file formats are internal to each agent and can change. Unknown
+  records are skipped, and the raw text is archived so it can be read again
+  after a fix.
+- A resumed Copilot session appears after your next prompt, not immediately.
+- Replies appear in finished chunks, not word by word.
+- Subagent conversations are not shown.
+
+## Develop
+
+```sh
+go vet ./... && go test -race ./...
+```
+
+## Licence
+
+[MIT](LICENSE)
+
+An independent project, not affiliated with Anthropic, GitHub or Middle-earth.

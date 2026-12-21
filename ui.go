@@ -1,0 +1,658 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/atotto/clipboard"
+	"github.com/charmbracelet/bubbles/viewport"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/term"
+)
+
+const (
+	pollEvery = 200 * time.Millisecond
+	flashFor  = 3 * time.Second
+	minListW  = 24
+	minOutW   = 30
+)
+
+type tick struct{}
+
+func nextTick() tea.Cmd { return tea.Tick(pollEvery, func(time.Time) tea.Msg { return tick{} }) }
+
+// listLine is one screen line of the prompt list; turn is -1 for a date heading.
+type listLine struct {
+	turn  int
+	first bool
+}
+
+// model shows one session: prompts on the left, output on the right.
+type model struct {
+	tr      transcript
+	state   string    // file naming the live transcript; empty for a saved one
+	started time.Time // when the live session last (re)started
+	err     error
+
+	w, h    int
+	winH    int // height of the whole tmux window, when live
+	size    layout
+	focused bool // this terminal pane has the keyboard
+	inOut   bool // keys act on the output rather than the list
+
+	sel    int // index into tr.turns
+	top    int // first visible list line
+	follow bool
+	filter string
+	typing bool
+	match  []int // visible turns
+	list   []listLine
+
+	out  viewport.Model
+	page page
+	r    renderer
+
+	shown     string // stats line currently above the output
+	flash     string
+	flashedAt time.Time
+	lastCode  int // code block copied last, counting back from the newest
+	now       func() time.Time
+	quitHint  string
+}
+
+func newModel(tr transcript, style string) *model {
+	return &model{
+		tr: tr, follow: true, focused: true, size: loadLayout(), lastCode: -1,
+		out: viewport.New(0, 0), now: time.Now,
+		r: renderer{style: style, open: map[foldKey]bool{}},
+	}
+}
+
+func terminalStyle() string {
+	if lipgloss.HasDarkBackground() {
+		return "dark"
+	}
+	return "light"
+}
+
+func runProgram(m tea.Model) error {
+	_, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithReportFocus()).Run()
+	return err
+}
+
+func runViewer(path, state string) error {
+	m := newModel(transcript{path: path}, terminalStyle())
+	m.state = state
+	m.focused = state == "" // a live session starts with the agent focused
+	if state == "" {
+		m.quitHint = "q quit"
+	}
+	return runProgram(m)
+}
+
+func (m *model) Init() tea.Cmd { return func() tea.Msg { return tick{} } }
+
+func (m *model) rows() int { return max(m.h-2, 1) }
+
+func (m *model) listW() int {
+	return max(min(m.w*m.size.ListPct/100, m.w-minOutW), minListW)
+}
+
+func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tick:
+		m.refresh()
+		// Bubble Tea can miss a resize during startup, which is when tmux attaches.
+		if w, h, err := term.GetSize(os.Stdout.Fd()); err == nil && (w != m.w || h != m.h) {
+			return m, tea.Batch(nextTick(), tea.WindowSize())
+		}
+		return m, nextTick()
+	case tea.WindowSizeMsg:
+		m.resize(msg.Width, msg.Height)
+		if m.state != "" {
+			m.saveHeight()
+		}
+	case tea.FocusMsg:
+		m.focused = true
+	case tea.BlurMsg:
+		m.focused = false
+	case tea.KeyMsg:
+		return m, m.key(msg)
+	case tea.MouseMsg:
+		m.mouse(msg)
+	}
+	return m, nil
+}
+
+func (m *model) resize(w, h int) {
+	m.w, m.h = w, h
+	m.out.Width, m.out.Height = max(m.w-m.listW()-4, 10), m.rows()
+	if err := m.r.resize(m.out.Width); err != nil {
+		m.err = err
+		return
+	}
+	m.render(m.follow)
+}
+
+func (m *model) key(msg tea.KeyMsg) tea.Cmd {
+	if m.typing {
+		switch msg.Type {
+		case tea.KeyEnter:
+			m.typing = false
+		case tea.KeyEsc:
+			m.typing = false
+			m.setFilter("")
+		case tea.KeyUp:
+			m.move(-1)
+		case tea.KeyDown:
+			m.move(1)
+		default:
+			if s, ok := editLine(m.filter, msg); ok {
+				m.setFilter(s)
+			}
+		}
+		return nil
+	}
+	switch msg.String() {
+	case "q", "ctrl+c":
+		if m.state == "" { // the live viewer closes with the agent
+			return tea.Quit
+		}
+	case "/":
+		m.typing, m.inOut = true, false
+	case "esc":
+		m.r.picked = false
+		m.setFilter("")
+	case "left", "h":
+		m.inOut = false
+	case "right", "l":
+		m.inOut = true
+	case "up", "k":
+		if m.inOut {
+			m.out.ScrollUp(1)
+		} else {
+			m.move(-1)
+		}
+	case "down", "j":
+		if m.inOut {
+			m.out.ScrollDown(1)
+		} else {
+			m.move(1)
+		}
+	case "home", "g":
+		if m.inOut {
+			m.out.GotoTop()
+		} else {
+			m.move(-len(m.tr.turns))
+		}
+	case "end", "G":
+		if m.inOut {
+			m.out.GotoBottom()
+		} else {
+			m.move(len(m.tr.turns))
+		}
+	case "pgup", "b":
+		m.out.HalfPageUp()
+	case "pgdown", " ":
+		m.out.HalfPageDown()
+	case "tab":
+		m.pick(1)
+	case "shift+tab":
+		m.pick(-1)
+	case "enter":
+		if m.r.picked {
+			m.r.toggle(m.r.cursor)
+			m.render(false)
+		} else {
+			m.inOut = true
+		}
+	case "t":
+		m.r.toggleAll()
+		m.render(false)
+	case "y":
+		m.copyReply()
+	case "c":
+		m.copyCode()
+	case "<", ",":
+		m.widen(-3)
+	case ">", ".":
+		m.widen(3)
+	}
+	return nil
+}
+
+// editLine applies a key to a one-line text field.
+func editLine(s string, msg tea.KeyMsg) (string, bool) {
+	switch msg.Type {
+	case tea.KeyRunes, tea.KeySpace:
+		return s + cleanLine(string(msg.Runes)), true
+	case tea.KeyBackspace:
+		if r := []rune(s); len(r) > 0 {
+			return string(r[:len(r)-1]), true
+		}
+	case tea.KeyCtrlU:
+		return "", true
+	}
+	return s, false
+}
+
+func (m *model) mouse(msg tea.MouseMsg) {
+	left := msg.X < m.listW()
+	switch {
+	case msg.Button == tea.MouseButtonWheelUp && left:
+		m.move(-1)
+	case msg.Button == tea.MouseButtonWheelDown && left:
+		m.move(1)
+	case msg.Button == tea.MouseButtonWheelUp:
+		m.out.ScrollUp(3)
+	case msg.Button == tea.MouseButtonWheelDown:
+		m.out.ScrollDown(3)
+	case msg.Button == tea.MouseButtonLeft && msg.Action == tea.MouseActionPress:
+		m.inOut = !left
+		row := msg.Y - 1
+		if row < 0 || row >= m.rows() {
+			return
+		}
+		if left {
+			if i := m.top + row; i < len(m.list) && m.list[i].turn >= 0 {
+				m.choose(m.list[i].turn)
+			}
+		} else if k, ok := m.page.folds[m.out.YOffset+row]; ok {
+			m.r.toggle(k)
+			m.render(false)
+		}
+	}
+}
+
+func (m *model) refresh() {
+	if m.flash != "" && m.now().Sub(m.flashedAt) > flashFor {
+		m.flash = ""
+	}
+	if m.state != "" {
+		// Missing until a session starts; rewritten on /clear and /resume.
+		if b, err := os.ReadFile(m.state); err == nil {
+			if st, err := os.Stat(m.state); err == nil {
+				m.started = st.ModTime()
+			}
+			if string(b) != m.tr.path {
+				m.tr = transcript{path: string(b)}
+				m.sel, m.top, m.follow, m.filter = 0, 0, true, ""
+				m.r.open, m.r.picked = map[foldKey]bool{}, false
+				m.render(false)
+			}
+		}
+	}
+	if m.tr.path == "" {
+		return
+	}
+	changed, err := m.tr.poll()
+	m.err = err
+	if !changed {
+		m.tickHeader()
+		return
+	}
+	stick := m.follow && m.out.AtBottom()
+	if last := len(m.tr.turns) - 1; m.follow && m.filter == "" && m.sel != last {
+		m.sel, stick = last, true
+		m.r.picked = false
+	}
+	m.sel = max(min(m.sel, len(m.tr.turns)-1), 0)
+	m.render(stick)
+}
+
+// tickHeader keeps the elapsed time above the output counting.
+func (m *model) tickHeader() {
+	if m.sel < len(m.tr.turns) && m.running(m.sel) && m.stats(m.sel) != m.shown {
+		m.render(m.follow && m.out.AtBottom())
+	}
+}
+
+func (m *model) setFilter(s string) {
+	if s == m.filter {
+		return
+	}
+	m.filter = s
+	m.rebuild()
+	// Keep the current prompt if it still matches, or take the newest that does.
+	visible := false
+	for _, i := range m.match {
+		visible = visible || i == m.sel
+	}
+	if !visible && len(m.match) > 0 {
+		m.sel = m.match[len(m.match)-1]
+		m.r.picked = false
+	}
+	m.follow = s == "" && m.sel == len(m.tr.turns)-1
+	m.render(false)
+	m.toMatch()
+}
+
+// toMatch scrolls to the first visible line containing the filter text.
+func (m *model) toMatch() {
+	m.out.GotoTop()
+	if m.filter == "" {
+		return
+	}
+	for i, l := range m.page.lines {
+		if strings.Contains(strings.ToLower(ansi.Strip(l)), strings.ToLower(m.filter)) {
+			m.out.SetYOffset(max(i-2, 0))
+			return
+		}
+	}
+}
+
+func (m *model) move(by int) {
+	if len(m.match) == 0 {
+		return
+	}
+	at := 0
+	for i, t := range m.match {
+		if t <= m.sel {
+			at = i
+		}
+	}
+	m.choose(m.match[max(min(at+by, len(m.match)-1), 0)])
+}
+
+func (m *model) choose(i int) {
+	m.follow = m.filter == "" && i == len(m.tr.turns)-1
+	if i != m.sel {
+		m.sel, m.lastCode, m.r.picked = i, -1, false
+		m.render(false)
+		m.toMatch()
+	}
+}
+
+// pick moves the cursor between things that can be opened.
+func (m *model) pick(dir int) {
+	m.inOut = true
+	line := m.out.YOffset - 1
+	if dir < 0 {
+		line = m.out.YOffset + m.out.Height
+	}
+	if m.r.picked {
+		for l, k := range m.page.folds {
+			if k == m.r.cursor {
+				line = l
+			}
+		}
+	}
+	for l := line + dir; l >= 0 && l < len(m.page.lines); l += dir {
+		if k, ok := m.page.folds[l]; ok {
+			m.r.cursor, m.r.picked = k, true
+			m.render(false)
+			if l < m.out.YOffset || l >= m.out.YOffset+m.out.Height {
+				m.out.SetYOffset(max(l-m.out.Height/3, 0))
+			}
+			return
+		}
+	}
+}
+
+func (m *model) say(s string) { m.flash, m.flashedAt = s, m.now() }
+
+func (m *model) copy(s, what string) {
+	if err := clipboard.WriteAll(s); err != nil {
+		m.say("copy failed: " + oneLine(err.Error()))
+		return
+	}
+	m.say("copied " + what)
+}
+
+func (m *model) copyReply() {
+	var parts []string
+	if m.sel < len(m.tr.turns) {
+		for _, it := range m.tr.turns[m.sel].items {
+			if it.kind == itemText {
+				parts = append(parts, it.text)
+			}
+		}
+	}
+	if len(parts) == 0 {
+		m.say("no reply to copy")
+		return
+	}
+	m.copy(strings.Join(parts, "\n\n"), "reply")
+}
+
+var fence = regexp.MustCompile("(?ms)^[ ]*```[^\n]*\n(.*?)^[ ]*```[ ]*$")
+
+// copyCode copies the newest code block; pressing it again steps back.
+func (m *model) copyCode() {
+	var found []string
+	if m.sel < len(m.tr.turns) {
+		for _, it := range m.tr.turns[m.sel].items {
+			if it.kind == itemText {
+				for _, f := range fence.FindAllStringSubmatch(it.text, -1) {
+					found = append(found, f[1])
+				}
+			}
+		}
+	}
+	if len(found) == 0 {
+		m.say("no code block in this reply")
+		return
+	}
+	m.lastCode = (m.lastCode + 1) % len(found)
+	n := len(found) - m.lastCode
+	m.copy(found[n-1], fmt.Sprintf("code block %d of %d", n, len(found)))
+}
+
+func (m *model) widen(by int) {
+	m.size.ListPct = min(max(m.size.ListPct+by, 15), 70)
+	m.resize(m.w, m.h)
+	saved := loadLayout()
+	saved.ListPct = m.size.ListPct
+	if err := saved.save(); err != nil {
+		m.say("could not save layout: " + err.Error())
+	}
+}
+
+// saveHeight remembers the split with the agent's pane when it has been dragged.
+// Rounding up keeps the size stable from one launch to the next.
+func (m *model) saveHeight() {
+	out, err := exec.Command("tmux", "display-message", "-p", "-t", os.Getenv("TMUX_PANE"),
+		"#{window_zoomed_flag} #{window_panes} #{pane_height} #{window_height}").Output()
+	if err != nil {
+		return
+	}
+	var zoomed, panes, mine, total int
+	if _, err := fmt.Sscan(string(out), &zoomed, &panes, &mine, &total); err != nil || zoomed != 0 || panes != 2 || total < 10 {
+		return
+	}
+	pct := ((total-mine-1)*100 + total - 1) / total
+	if total != m.winH { // the whole window changed size, not the split
+		m.winH = total
+		return
+	}
+	saved := loadLayout()
+	if d := pct - saved.AgentPct; d >= -2 && d <= 2 {
+		return
+	}
+	saved.AgentPct = pct
+	if err := saved.save(); err != nil {
+		m.say("could not save layout: " + err.Error())
+	}
+}
+
+func (m *model) running(i int) bool {
+	t := &m.tr.turns[i]
+	return m.state != "" && i == len(m.tr.turns)-1 && !t.done &&
+		(!t.command || t.replied) && t.last.After(m.started)
+}
+
+func (m *model) icon(i int) string {
+	t := &m.tr.turns[i]
+	switch {
+	case m.running(i):
+		frames := []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
+		return warn.Render(string(frames[int(m.now().UnixMilli()/pollEvery.Milliseconds())%len(frames)]))
+	case t.interrupted:
+		return warn.Render("■")
+	case t.failed:
+		return bad.Render("✗")
+	case t.done:
+		return good.Render("✓")
+	}
+	return dim.Render("·")
+}
+
+func (m *model) stats(i int) string {
+	t := &m.tr.turns[i]
+	var parts []string
+	if !t.at.IsZero() {
+		parts = append(parts, t.at.Local().Format("15:04"))
+	}
+	if m.running(i) {
+		parts = append(parts, shortDuration(t.took+max(m.now().Sub(t.busyFrom), 0)))
+	} else if t.took > 0 {
+		parts = append(parts, shortDuration(t.took))
+	}
+	if n, failed := t.tools(); failed > 0 {
+		parts = append(parts, fmt.Sprintf("%s, %d failed", plural(n, "tool"), failed))
+	} else if n > 0 {
+		parts = append(parts, plural(n, "tool"))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// rebuild recomputes which prompts are listed and where each one sits.
+func (m *model) rebuild() {
+	m.match, m.list = m.match[:0], m.list[:0]
+	want := strings.ToLower(m.filter)
+	var day time.Time
+	for i := range m.tr.turns {
+		t := &m.tr.turns[i]
+		if want != "" && !strings.Contains(strings.ToLower(t.prompt), want) &&
+			!strings.Contains(strings.ToLower(t.text(1<<20)), want) {
+			continue
+		}
+		if !t.at.IsZero() && !sameDay(t.at, day) {
+			if !day.IsZero() || !sameDay(t.at, m.now()) {
+				m.list = append(m.list, listLine{turn: -1 - i})
+			}
+			day = t.at
+		}
+		m.match = append(m.match, i)
+		m.list = append(m.list, listLine{i, true}, listLine{i, false})
+	}
+	for l, e := range m.list {
+		if e.turn == m.sel && e.first {
+			if l < m.top || l == 1 {
+				m.top = max(l-1, 0)
+			}
+			if l+2 > m.top+m.rows() {
+				m.top = l + 2 - m.rows()
+			}
+		}
+	}
+	m.top = max(min(m.top, len(m.list)-m.rows()), 0)
+}
+
+func (m *model) render(toBottom bool) {
+	if m.r.md == nil {
+		return // no size yet
+	}
+	m.rebuild()
+	if m.sel >= len(m.tr.turns) || len(m.match) == 0 {
+		msg := "Nothing here yet. Type a prompt below."
+		if m.filter != "" {
+			msg = "No prompt or output contains that."
+		} else if m.state == "" {
+			msg = "No prompts in this session."
+		}
+		m.page = page{lines: []string{dim.Render(msg)}}
+	} else {
+		m.shown = m.stats(m.sel)
+		m.page = m.r.turn(m.sel, &m.tr.turns[m.sel], dim.Render(m.shown))
+	}
+	m.out.SetContent(strings.Join(m.page.lines, "\n"))
+	if toBottom {
+		m.out.GotoBottom()
+	}
+}
+
+func (m *model) listLines(w int) []string {
+	var out []string
+	for l := m.top; l < len(m.list) && len(out) < m.rows(); l++ {
+		e := m.list[l]
+		if e.turn < 0 {
+			out = append(out, dim.Render("── "+dayName(m.tr.turns[-1-e.turn].at)+" ──"))
+			continue
+		}
+		bar, text := "  ", lipgloss.NewStyle()
+		if e.turn == m.sel {
+			bar, text = title.Render("▌")+" ", bold
+		}
+		if e.first {
+			out = append(out, bar+m.icon(e.turn)+" "+text.Render(ansiCut(oneLine(m.tr.turns[e.turn].prompt), w-5)))
+		} else {
+			out = append(out, bar+"  "+dim.Render(ansiCut(m.stats(e.turn), w-5)))
+		}
+	}
+	return out
+}
+
+func (m *model) View() string {
+	if m.w < minListW+minOutW || m.h < 4 {
+		return ansiCut("GoLLuM: pane too small", m.w)
+	}
+	lw := m.listW()
+	name := fmt.Sprintf("Prompts (%d)", len(m.tr.turns))
+	if m.filter != "" || m.typing {
+		name = fmt.Sprintf("Prompts (%d/%d)  /%s", len(m.match), len(m.tr.turns), m.filter)
+		if m.typing {
+			name += "▏"
+		}
+	}
+	out := "Output"
+	if m.out.TotalLineCount() > m.out.Height {
+		out += fmt.Sprintf("  %.0f%%", m.out.ScrollPercent()*100)
+	}
+	switch {
+	case m.err != nil:
+		out = "Error: " + oneLine(m.err.Error())
+	case m.flash != "":
+		out += "  " + m.flash
+	}
+	var listHint, outHint string
+	if m.focused {
+		switch {
+		case m.typing:
+			listHint = "enter keep · esc clear"
+		case m.filter != "":
+			listHint = "↑↓ choose · esc clear"
+		default:
+			listHint = "↑↓ choose · / filter"
+		}
+		if m.inOut {
+			outHint = "↑↓ scroll · tab pick · enter open · t all · y copy · c code · ← prompts"
+		} else {
+			outHint = "→ output · t open all · y copy · c code · < > width"
+		}
+		if m.quitHint != "" {
+			outHint = m.quitHint + " · " + outHint
+		}
+	}
+	return lipgloss.JoinHorizontal(lipgloss.Top,
+		box(name, listHint, m.listLines(lw-2), lw, m.h, m.focused && !m.inOut),
+		box(out, outHint, strings.Split(m.out.View(), "\n"), m.w-lw, m.h, m.focused && m.inOut))
+}
+
+func viewFile(path string) error {
+	st, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if st.IsDir() {
+		return errors.New(path + " is a directory")
+	}
+	return runViewer(path, "")
+}

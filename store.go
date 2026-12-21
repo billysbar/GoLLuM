@@ -1,0 +1,355 @@
+package main
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+const (
+	// indexVersion must be bumped when parsing changes, so that saved sessions
+	// are indexed again from their raw copy.
+	indexVersion  = 1
+	maxIndexedLen = 20_000
+	turnsPerRowID = 1_000_000
+)
+
+// store is the permanent archive. Raw transcript bytes are kept in compressed
+// chunks; everything else is derived from them.
+type store struct {
+	db       *sql.DB
+	root     string // the agent's session directory
+	patterns []string
+}
+
+func openStore(a *agent) (*store, error) {
+	path, err := dataPath(a.db)
+	if err != nil {
+		return nil, err
+	}
+	root, err := a.root()
+	if err != nil {
+		return nil, err
+	}
+	return openStoreAt(path, root, a.patterns)
+}
+
+func openStoreAt(path, root string, patterns []string) (*store, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	// Transcripts can contain secrets. SQLite gives its side files the same mode.
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	f.Close()
+	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: "_txlock=immediate&_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"}).String()
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	s := &store{db: db, root: root, patterns: patterns}
+	if err := s.migrate(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("history archive: %w", err)
+	}
+	return s, nil
+}
+
+func (s *store) Close() error { return s.db.Close() }
+
+func (s *store) migrate() error {
+	var version int
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if version == indexVersion {
+		return nil
+	}
+	if version > indexVersion {
+		return errors.New("created by a newer version of gollum")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`
+CREATE TABLE IF NOT EXISTS sessions(
+  id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL DEFAULT 0,
+  indexed INTEGER NOT NULL DEFAULT 0, project TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '',
+  updated INTEGER NOT NULL DEFAULT 0, prompts INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS chunks(
+  session INTEGER NOT NULL REFERENCES sessions(id), offset INTEGER NOT NULL, data BLOB NOT NULL,
+  UNIQUE(session, offset));
+CREATE VIRTUAL TABLE IF NOT EXISTS turns USING fts5(prompt, body, at UNINDEXED);
+UPDATE sessions SET indexed = 0;
+PRAGMA user_version = ` + fmt.Sprint(indexVersion))
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type syncStats struct {
+	files, updated int
+	shrunk         int // rewritten shorter by the agent; the archived copy is kept
+}
+
+// sync copies anything new into the archive. It is safe to repeat or interrupt.
+func (s *store) sync(ctx context.Context, progress func(done, total int)) (syncStats, error) {
+	var st syncStats
+	var files []string
+	for _, p := range s.patterns {
+		found, err := filepath.Glob(filepath.Join(globEscape(s.root), p))
+		if err != nil {
+			return st, err
+		}
+		files = append(files, found...)
+	}
+	st.files = len(files)
+	var errs []error
+	for i, f := range files {
+		if ctx.Err() != nil {
+			break
+		}
+		updated, shrunk, err := s.syncFile(f)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, fmt.Errorf("%s: %w", f, err))
+		}
+		if updated {
+			st.updated++
+		}
+		if shrunk {
+			st.shrunk++
+		}
+		if progress != nil {
+			progress(i+1, len(files))
+		}
+	}
+	return st, errors.Join(errs...)
+}
+
+func globEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(s)
+}
+
+func (s *store) syncFile(path string) (updated, shrunk bool, err error) {
+	key, err := filepath.Rel(s.root, path)
+	if err != nil {
+		return false, false, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false, false, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return false, false, err
+	}
+	const state = "SELECT id, size, indexed FROM sessions WHERE path = ?"
+	var id, size int64
+	var indexed bool
+	err = s.db.QueryRow(state, key).Scan(&id, &size, &indexed)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, false, err
+	}
+	if err == nil && indexed && fi.Size() <= size {
+		return false, fi.Size() < size, nil
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, false, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("INSERT INTO sessions(path) VALUES(?) ON CONFLICT DO NOTHING", key); err != nil {
+		return false, false, err
+	}
+	// Read again under the write lock: another gollum may have got here first.
+	if err := tx.QueryRow(state, key).Scan(&id, &size, &indexed); err != nil {
+		return false, false, err
+	}
+	raw, err := loadRaw(tx, id)
+	if err != nil {
+		return false, false, err
+	}
+	shrunk = fi.Size() < size
+	if fi.Size() > size {
+		fresh, err := io.ReadAll(io.NewSectionReader(f, size, fi.Size()-size))
+		if err != nil {
+			return false, false, err
+		}
+		fresh = fresh[:bytes.LastIndexByte(fresh, '\n')+1]
+		if len(fresh) > 0 {
+			var z bytes.Buffer
+			w := gzip.NewWriter(&z)
+			if _, err := w.Write(fresh); err != nil {
+				return false, false, err
+			}
+			if err := w.Close(); err != nil {
+				return false, false, err
+			}
+			if _, err := tx.Exec("INSERT INTO chunks(session, offset, data) VALUES(?,?,?)", id, size, z.Bytes()); err != nil {
+				return false, false, err
+			}
+			raw = append(raw, fresh...)
+		} else if indexed {
+			return false, false, nil // only half a line so far
+		}
+	}
+	if err := index(tx, id, raw); err != nil {
+		return false, false, err
+	}
+	return true, shrunk, tx.Commit()
+}
+
+type querier interface {
+	Query(string, ...any) (*sql.Rows, error)
+}
+
+func loadRaw(q querier, id int64) ([]byte, error) {
+	rows, err := q.Query("SELECT data FROM chunks WHERE session = ? ORDER BY offset", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out bytes.Buffer
+	for rows.Next() {
+		var z []byte
+		if err := rows.Scan(&z); err != nil {
+			return nil, err
+		}
+		r, err := gzip.NewReader(bytes.NewReader(z))
+		if err != nil {
+			return nil, err
+		}
+		if _, err := io.Copy(&out, r); err != nil {
+			return nil, err
+		}
+	}
+	return out.Bytes(), rows.Err()
+}
+
+func index(tx *sql.Tx, id int64, raw []byte) error {
+	var tr transcript
+	tr.addAll(raw)
+	first := id * turnsPerRowID
+	if _, err := tx.Exec("DELETE FROM turns WHERE rowid >= ? AND rowid < ?", first, first+turnsPerRowID); err != nil {
+		return err
+	}
+	ins, err := tx.Prepare("INSERT INTO turns(rowid, prompt, body, at) VALUES(?,?,?,?)")
+	if err != nil {
+		return err
+	}
+	defer ins.Close()
+	title, updated := tr.title, time.Time{}
+	for i := range tr.turns {
+		t := &tr.turns[i]
+		if title == "" && !t.command {
+			title = ansiCut(oneLine(t.prompt), 200)
+		}
+		if t.last.After(updated) {
+			updated = t.last
+		}
+		if _, err := ins.Exec(first+int64(i), t.prompt, t.text(maxIndexedLen), t.at.Unix()); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec("UPDATE sessions SET size=?, indexed=1, project=?, title=?, updated=?, prompts=? WHERE id=?",
+		len(raw), tilde(tr.cwd), title, updated.Unix(), len(tr.turns), id)
+	return err
+}
+
+// entry is a row in the browser: a session, or a matching prompt within one.
+type entry struct {
+	session int64
+	turn    int
+	title   string
+	project string
+	at      time.Time
+	prompts int
+	snippet string // matches are wrapped in \x02 and \x03
+}
+
+func (s *store) sessions() ([]entry, error) {
+	rows, err := s.db.Query("SELECT id, title, project, updated, prompts FROM sessions WHERE prompts > 0 ORDER BY updated DESC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []entry
+	for rows.Next() {
+		var e entry
+		var at int64
+		if err := rows.Scan(&e.session, &e.title, &e.project, &at, &e.prompts); err != nil {
+			return nil, err
+		}
+		e.at, e.turn = time.Unix(at, 0), -1
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+const maxHits = 200
+
+// search finds prompts containing every word, newest first.
+func (s *store) search(query string) ([]entry, error) {
+	match := ftsQuery(query)
+	if match == "" {
+		return nil, nil
+	}
+	rows, err := s.db.Query(`
+SELECT s.id, h.rowid % ?, h.prompt, s.project, h.at, h.snip
+FROM (SELECT rowid, prompt, at, snippet(turns, -1, char(2), char(3), '…', 24) AS snip
+      FROM turns WHERE turns MATCH ? ORDER BY at DESC LIMIT ?) h
+JOIN sessions s ON s.id = h.rowid / ? ORDER BY h.at DESC`, turnsPerRowID, match, maxHits, turnsPerRowID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []entry
+	for rows.Next() {
+		var e entry
+		var at int64
+		if err := rows.Scan(&e.session, &e.turn, &e.title, &e.project, &at, &e.snippet); err != nil {
+			return nil, err
+		}
+		e.at = time.Unix(at, 0)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// ftsQuery quotes each word, so typed punctuation is never query syntax.
+func ftsQuery(q string) string {
+	var terms []string
+	for _, w := range strings.Fields(q) {
+		terms = append(terms, `"`+strings.ReplaceAll(w, `"`, `""`)+`"*`)
+	}
+	return strings.Join(terms, " ")
+}
+
+func (s *store) load(session int64) (transcript, error) {
+	raw, err := loadRaw(s.db, session)
+	if err != nil {
+		return transcript{}, err
+	}
+	var tr transcript
+	tr.addAll(raw)
+	return tr, nil
+}

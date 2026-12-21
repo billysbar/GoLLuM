@@ -1,0 +1,257 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/charmbracelet/x/term"
+)
+
+// Each launch gets its own tmux server, so the user's tmux config and sessions
+// are untouched and the agent inherits the current shell's environment.
+// There is no prefix key: Ctrl-B belongs to the agent.
+// Pane 0 is the history and pane 1 is the agent.
+func tmuxConf(a *agent, c config) string {
+	k := c.Keys
+	return fmt.Sprintf(`
+set -g default-terminal "tmux-256color"
+set -as terminal-features ",xterm*:RGB:extkeys"
+set -g extended-keys on
+set -g extended-keys-format csi-u
+set -g allow-passthrough on
+set -g set-clipboard on
+set -g focus-events on
+set -g escape-time 10
+set -g history-limit 50000
+set -g mouse on
+set -g prefix None
+bind -n %[1]s select-pane -t :.+
+bind -n %[2]s resize-pane -Z
+bind -n %[3]s if -F "#{window_zoomed_flag}" "resize-pane -Z" "select-pane -t :.1 ; resize-pane -Z"
+bind -n %[4]s resize-pane -t :.0 -U 2
+bind -n %[5]s resize-pane -t :.0 -D 2
+set -g pane-border-style "fg=colour240"
+set -g pane-active-border-style "fg=colour173"
+set -g status-style "bg=default,fg=colour245"
+set -g status-left "#[fg=colour173,bold] GoLLuM#[nobold] · %[6]s#{?window_zoomed_flag, (zoomed),} "
+set -g status-left-length 40
+set -g window-status-format ""
+set -g window-status-current-format ""
+set -g status-right "%[1]s switch · %[2]s zoom · %[3]s hide history · %[4]s/%[5]s resize "
+set -g status-right-length 100
+`, k.Switch, k.Zoom, k.Hide, k.Shrink, k.Grow, a.name)
+}
+
+func launch(a *agent, args []string) error {
+	conf, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	for _, bin := range []string{"tmux", a.bin} {
+		if _, err := exec.LookPath(bin); err != nil {
+			return fmt.Errorf("%s not found on PATH", bin)
+		}
+	}
+	// Survive the terminal window closing, so the deferred cleanup still runs.
+	// The attached tmux client exits by itself when its terminal goes away.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP, syscall.SIGTERM)
+
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp("", "gollum-") // created 0700
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+
+	state := filepath.Join(dir, "session")
+	confFile := filepath.Join(dir, "tmux.conf")
+	if err := os.WriteFile(confFile, []byte(tmuxConf(a, conf)), 0o600); err != nil {
+		return err
+	}
+	// A failing hook must never get in the way of a prompt.
+	hook := shellQuote(exe) + " _hook " + a.bin + " " + shellQuote(state) + " || true"
+	agentArgs, err := a.inject(dir, hook, args)
+	if err != nil {
+		return err
+	}
+
+	sock := filepath.Join(dir, "tmux.sock")
+	tmux := func(args ...string) *exec.Cmd {
+		c := exec.Command("tmux", append([]string{"-S", sock, "-f", confFile}, args...)...)
+		// Allow launching from inside another tmux.
+		for _, kv := range os.Environ() {
+			if !strings.HasPrefix(kv, "TMUX=") && !strings.HasPrefix(kv, "TMUX_PANE=") {
+				c.Env = append(c.Env, kv)
+			}
+		}
+		return c
+	}
+	defer tmux("kill-server").Run() // no-op if it has already exited
+
+	output := func(args ...string) (string, error) {
+		out, err := tmux(args...).CombinedOutput()
+		if err != nil {
+			return "", fmt.Errorf("tmux %s: %s", args[0], strings.TrimSpace(string(out)))
+		}
+		return strings.TrimSpace(string(out)), nil
+	}
+
+	// tmux executes multi-word commands directly, without a shell.
+	start := []string{"new-session", "-d", "-s", "gollum"}
+	// Start at the real size: tmux would share out any later growth evenly,
+	// which loses the saved split.
+	if w, h, err := term.GetSize(os.Stdout.Fd()); err == nil && w > 0 && h > 0 {
+		start = append(start, "-x", fmt.Sprint(w), "-y", fmt.Sprint(h))
+	}
+	if _, err := output(append(start, exe, "_view", state)...); err != nil {
+		return err
+	}
+	pane, err := output(append([]string{"split-window", "-v", "-l", fmt.Sprintf("%d%%", loadLayout().AgentPct),
+		"-t", "gollum", "-P", "-F", "#{pane_id}", exe, "_run", a.bin}, agentArgs...)...)
+	if err != nil {
+		return err
+	}
+	// Leaving the agent closes everything; losing the viewer does not.
+	if _, err := output("set-hook", "-g", "pane-exited",
+		`if -F "#{==:#{hook_pane},`+pane+`}" "kill-session -t gollum"`); err != nil {
+		return err
+	}
+
+	finish := func() error { return nil }
+	if conf.Archive {
+		finish = archiveInBackground(a, state)
+	}
+	attach := tmux("attach-session", "-t", "gollum")
+	attach.Stdin, attach.Stdout, attach.Stderr = os.Stdin, os.Stdout, os.Stderr
+	attachErr := attach.Run()
+	// The archive must never affect the session itself, only report afterwards.
+	if err := finish(); err != nil {
+		fmt.Fprintln(os.Stderr, "gollum: some history was not archived:", err)
+	}
+	return attachErr
+}
+
+// archiveInBackground catches up while the agent runs. The returned function stops
+// that and saves the session that has just ended.
+func archiveInBackground(a *agent, state string) func() error {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		st, err := openStore(a)
+		if err != nil {
+			done <- err
+			return
+		}
+		defer st.Close()
+		_, err = st.sync(ctx, nil)
+		done <- err
+	}()
+	return func() error {
+		cancel()
+		if err := <-done; err != nil {
+			return err
+		}
+		path, err := os.ReadFile(state)
+		if err != nil {
+			return nil // no session was started
+		}
+		if _, err := os.Stat(string(path)); err != nil {
+			return nil // nothing was typed
+		}
+		st, err := openStore(a)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		_, _, err = st.syncFile(string(path))
+		return err
+	}
+}
+
+// runAgent keeps the pane open if the agent fails straight away, so the reason
+// can be read instead of vanishing with the window.
+func runAgent(a *agent, args []string) error {
+	// Ctrl-C reaches the whole foreground group; it is the agent's to handle.
+	signal.Notify(make(chan os.Signal, 1), os.Interrupt, syscall.SIGQUIT)
+	c := exec.Command(a.bin, args...)
+	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+	start := time.Now()
+	err := c.Run()
+	if err != nil && time.Since(start) < 10*time.Second {
+		fmt.Printf("\n%s stopped: %v\nPress Enter to close.", a.name, err)
+		_, _ = os.Stdin.Read(make([]byte, 1))
+	}
+	return err
+}
+
+// takeSettings removes --settings from args and returns its contents.
+func takeSettings(args []string) (settings []byte, rest []string, err error) {
+	value := ""
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--" {
+			rest = append(rest, args[i:]...)
+			break
+		}
+		if v, ok := strings.CutPrefix(args[i], "--settings="); ok {
+			value = v
+		} else if args[i] == "--settings" {
+			if i+1 == len(args) {
+				return nil, nil, errors.New("--settings needs a file or JSON")
+			}
+			i++
+			value = args[i]
+		} else {
+			rest = append(rest, args[i])
+		}
+	}
+	if value == "" || strings.HasPrefix(strings.TrimSpace(value), "{") {
+		return []byte(value), rest, nil
+	}
+	settings, err = os.ReadFile(value)
+	return settings, rest, err
+}
+
+// addHook adds a SessionStart hook to settings, keeping everything else.
+func addHook(settings []byte, command string) ([]byte, error) {
+	all := map[string]any{}
+	if len(bytes.TrimSpace(settings)) > 0 {
+		d := json.NewDecoder(bytes.NewReader(settings))
+		d.UseNumber()
+		if err := d.Decode(&all); err != nil {
+			return nil, fmt.Errorf("--settings: %w", err)
+		}
+	}
+	hooks, ok := all["hooks"].(map[string]any)
+	if !ok {
+		if all["hooks"] != nil {
+			return nil, errors.New("--settings: hooks is not an object")
+		}
+		hooks = map[string]any{}
+	}
+	existing, ok := hooks["SessionStart"].([]any)
+	if !ok && hooks["SessionStart"] != nil {
+		return nil, errors.New("--settings: hooks.SessionStart is not a list")
+	}
+	hooks["SessionStart"] = append(existing, map[string]any{
+		"hooks": []any{map[string]any{"type": "command", "command": command}},
+	})
+	all["hooks"] = hooks
+	return json.Marshal(all)
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}

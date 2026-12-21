@@ -1,0 +1,5 @@
+/gollum
+*.db
+*.jsonl
+.DS_Store
+.idea/
