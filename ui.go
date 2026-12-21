@@ -60,6 +60,11 @@ type model struct {
 	r    renderer
 
 	shown     string // stats line currently above the output
+	ask       string // prompt waiting for "run again?" to be answered
+	send      func(prompt string) error
+	clicked   int // prompt clicked last, for spotting a double click
+	clickedAt time.Time
+
 	flash     string
 	flashedAt time.Time
 	lastCode  int // code block copied last, counting back from the newest
@@ -70,6 +75,7 @@ type model struct {
 func newModel(tr transcript, style string) *model {
 	return &model{
 		tr: tr, follow: true, focused: true, size: loadLayout(), lastCode: -1,
+		send: sendToAgent, clicked: -1,
 		out: viewport.New(0, 0), now: time.Now,
 		r: renderer{style: style, open: map[foldKey]bool{}},
 	}
@@ -126,7 +132,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		return m, m.key(msg)
 	case tea.MouseMsg:
-		m.mouse(msg)
+		return m, m.mouse(msg)
+	case rerunDone:
+		if msg.err != nil {
+			m.say("could not run it: " + oneLine(msg.err.Error()))
+		}
 	}
 	return m, nil
 }
@@ -142,6 +152,15 @@ func (m *model) resize(w, h int) {
 }
 
 func (m *model) key(msg tea.KeyMsg) tea.Cmd {
+	if m.ask != "" {
+		switch msg.String() {
+		case "y", "Y", "enter":
+			return m.answerRerun(true)
+		case "n", "N", "esc", "q", "ctrl+c":
+			return m.answerRerun(false)
+		}
+		return nil
+	}
 	if m.typing {
 		switch msg.Type {
 		case tea.KeyEnter:
@@ -216,6 +235,8 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 	case "t":
 		m.r.toggleAll()
 		m.render(false)
+	case "r":
+		m.askRerun()
 	case "y":
 		m.copyReply()
 	case "c":
@@ -243,8 +264,16 @@ func editLine(s string, msg tea.KeyMsg) (string, bool) {
 	return s, false
 }
 
-func (m *model) mouse(msg tea.MouseMsg) {
+func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 	left := msg.X < m.listW()
+	if m.ask != "" {
+		if msg.Button == tea.MouseButtonLeft && msg.Action == tea.MouseActionPress {
+			if yes, hit := askClick(msg.X-m.listW()-1, msg.Y-1); hit {
+				return m.answerRerun(yes)
+			}
+		}
+		return nil
+	}
 	switch {
 	case msg.Button == tea.MouseButtonWheelUp && left:
 		m.move(-1)
@@ -258,17 +287,25 @@ func (m *model) mouse(msg tea.MouseMsg) {
 		m.inOut = !left
 		row := msg.Y - 1
 		if row < 0 || row >= m.rows() {
-			return
+			return nil
 		}
 		if left {
 			if i := m.top + row; i < len(m.list) && m.list[i].turn >= 0 {
-				m.choose(m.list[i].turn)
+				t := m.list[i].turn
+				m.choose(t)
+				if t == m.clicked && m.now().Sub(m.clickedAt) < doubleClick {
+					m.clicked = -1
+					m.askRerun()
+				} else {
+					m.clicked, m.clickedAt = t, m.now()
+				}
 			}
 		} else if k, ok := m.page.folds[m.out.YOffset+row]; ok {
 			m.r.toggle(k)
 			m.render(false)
 		}
 	}
+	return nil
 }
 
 func (m *model) refresh() {
@@ -283,7 +320,7 @@ func (m *model) refresh() {
 			}
 			if string(b) != m.tr.path {
 				m.tr = transcript{path: string(b)}
-				m.sel, m.top, m.follow, m.filter = 0, 0, true, ""
+				m.sel, m.top, m.follow, m.filter, m.ask = 0, 0, true, "", ""
 				m.r.open, m.r.picked = map[foldKey]bool{}, false
 				m.render(false)
 			}
@@ -631,6 +668,9 @@ func (m *model) View() string {
 			listHint = "↑↓ choose · esc clear"
 		default:
 			listHint = "↑↓ choose · / filter"
+			if m.state != "" {
+				listHint += " · r run again"
+			}
 		}
 		if m.inOut {
 			outHint = "↑↓ scroll · tab pick · enter open · t all · y copy · c code · ← prompts"
@@ -641,9 +681,14 @@ func (m *model) View() string {
 			outHint = m.quitHint + " · " + outHint
 		}
 	}
+	body := strings.Split(m.out.View(), "\n")
+	if m.ask != "" {
+		out, body = "Run again", m.askLines()
+		listHint, outHint = "", "enter or y yes · esc or n no"
+	}
 	return lipgloss.JoinHorizontal(lipgloss.Top,
-		box(name, listHint, m.listLines(lw-2), lw, m.h, m.focused && !m.inOut),
-		box(out, outHint, strings.Split(m.out.View(), "\n"), m.w-lw, m.h, m.focused && m.inOut))
+		box(name, listHint, m.listLines(lw-2), lw, m.h, m.focused && !m.inOut && m.ask == ""),
+		box(out, outHint, body, m.w-lw, m.h, m.focused && (m.inOut || m.ask != "")))
 }
 
 func viewFile(path string) error {

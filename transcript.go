@@ -97,6 +97,9 @@ func (t *turn) text(limit int) string {
 	return b.String()
 }
 
+// noPrompt stands in when a session has output before any prompt.
+const noPrompt = "(session start)"
+
 type itemRef struct{ turn, item int }
 
 // transcript incrementally reads a session file. The format is internal to
@@ -313,7 +316,7 @@ func (t *transcript) current() *turn { return &t.turns[len(t.turns)-1] }
 
 func (t *transcript) push(it item, at time.Time) {
 	if len(t.turns) == 0 {
-		t.turns = append(t.turns, turn{prompt: "(session start)", at: at, busyFrom: at})
+		t.turns = append(t.turns, turn{prompt: noPrompt, at: at, busyFrom: at})
 	}
 	cur := t.current()
 	cur.items = append(cur.items, it)

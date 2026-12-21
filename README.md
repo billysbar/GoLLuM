@@ -55,6 +55,7 @@ These work in the history pane:
 | `↑` `↓` | Choose a prompt, or scroll the output |
 | `←` `→` | Move between prompts and output |
 | `PgUp` `PgDn` | Scroll the output |
+| Double-click, or `r` | Run that prompt again, after asking (live sessions only) |
 | `/` | Filter by prompt or output; `Esc` clears |
 | `Tab` then `Enter`, or click | Open one tool call or diff |
 | `t` | Open or close everything |
