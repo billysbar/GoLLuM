@@ -139,3 +139,30 @@ func TestRunning(t *testing.T) {
 		t.Error("a prompt left over from before a resume is not running")
 	}
 }
+
+func TestCtrlC(t *testing.T) {
+	m := testModel(t)
+	now, left := time.Now(), 0
+	m.now = func() time.Time { return now }
+	m.leave = func() tea.Msg { left++; return nil }
+	ctrlC := func() tea.Cmd { return m.key(tea.KeyMsg{Type: tea.KeyCtrlC}) }
+	if cmd := ctrlC(); cmd == nil || cmd() != tea.Quit() {
+		t.Fatal("a saved session should close at once")
+	}
+	m.state, m.typing = "x", true // works while filtering too
+	if ctrlC() != nil || !strings.Contains(m.flash, "again") {
+		t.Fatalf("first press should only warn, flash %q", m.flash)
+	}
+	now = now.Add(leaveWithin + time.Second)
+	if ctrlC() != nil {
+		t.Fatal("a late second press should warn again")
+	}
+	now = now.Add(time.Second)
+	cmd := ctrlC()
+	if cmd == nil {
+		t.Fatal("second press should exit")
+	}
+	if cmd(); left != 1 {
+		t.Fatal("exit was not called")
+	}
+}

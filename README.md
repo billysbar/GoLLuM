@@ -46,6 +46,7 @@ These keys work anywhere:
 | `F2`, or click | Switch between history and agent |
 | `F3` | Zoom the current pane |
 | `F4` | Hide or show the history |
+| `Ctrl-C` twice | Exit |
 | `F5` / `F6`, or drag | Resize; the size is remembered |
 
 These work in the history pane:

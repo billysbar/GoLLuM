@@ -21,10 +21,14 @@ const (
 	pollEvery = 200 * time.Millisecond
 	flashFor  = 3 * time.Second
 	minListW  = 24
-	minOutW   = 30
+
+	leaveWithin = 2 * time.Second
+	minOutW     = 30
 )
 
 type tick struct{}
+
+type leaveFailed struct{ err error }
 
 func nextTick() tea.Cmd { return tea.Tick(pollEvery, func(time.Time) tea.Msg { return tick{} }) }
 
@@ -65,6 +69,9 @@ type model struct {
 	clicked   int // prompt clicked last, for spotting a double click
 	clickedAt time.Time
 
+	leaving time.Time // first ctrl+c
+	leave   tea.Cmd
+
 	flash     string
 	flashedAt time.Time
 	lastCode  int // code block copied last, counting back from the newest
@@ -75,7 +82,7 @@ type model struct {
 func newModel(tr transcript, style string) *model {
 	return &model{
 		tr: tr, follow: true, focused: true, size: loadLayout(), lastCode: -1,
-		send: sendToAgent, clicked: -1,
+		send: sendToAgent, clicked: -1, leave: endSession,
 		out: viewport.New(0, 0), now: time.Now,
 		r: renderer{style: style, open: map[foldKey]bool{}},
 	}
@@ -133,6 +140,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.key(msg)
 	case tea.MouseMsg:
 		return m, m.mouse(msg)
+	case leaveFailed:
+		m.say("could not exit: " + oneLine(msg.err.Error()))
 	case rerunDone:
 		if msg.err != nil {
 			m.say("could not run it: " + oneLine(msg.err.Error()))
@@ -161,6 +170,9 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		}
 		return nil
 	}
+	if msg.Type == tea.KeyCtrlC {
+		return m.interrupt()
+	}
 	if m.typing {
 		switch msg.Type {
 		case tea.KeyEnter:
@@ -180,7 +192,7 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 	switch msg.String() {
-	case "q", "ctrl+c":
+	case "q":
 		if m.state == "" { // the live viewer closes with the agent
 			return tea.Quit
 		}
@@ -245,6 +257,28 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		m.widen(-3)
 	case ">", ".":
 		m.widen(3)
+	}
+	return nil
+}
+
+// interrupt leaves a saved session at once. A live one takes two presses, like
+// the agents themselves, because it closes the agent too.
+func (m *model) interrupt() tea.Cmd {
+	if m.state == "" {
+		return tea.Quit
+	}
+	if m.now().Sub(m.leaving) > leaveWithin {
+		m.leaving = m.now()
+		m.say("ctrl+c again to exit")
+		return nil
+	}
+	return m.leave
+}
+
+// endSession closes both panes; launch then tidies up and archives as usual.
+func endSession() tea.Msg {
+	if err := exec.Command("tmux", "kill-session", "-t", "gollum").Run(); err != nil {
+		return leaveFailed{err}
 	}
 	return nil
 }
