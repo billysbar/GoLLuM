@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 )
 
 const usage = `gollum [args...]            start Claude Code with history on top
@@ -19,7 +20,10 @@ gollum copilot [args...]    the same three for Copilot CLI, with its own archive
 gollum copilot browse
 gollum copilot sync
 
-gollum view <file.jsonl>    open one session file from either`
+gollum view <file.jsonl>    open one session file from either
+
+Set GOLLUM_AGENT=copilot to make Copilot the default; "gollum claude ..."
+then picks Claude Code.`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -33,9 +37,9 @@ func main() {
 }
 
 func run(args []string) error {
-	a := claude
-	if len(args) > 0 && args[0] == "copilot" {
-		a, args = copilot, args[1:]
+	a, args, typed, err := pickAgent(args, os.Getenv("GOLLUM_AGENT"))
+	if err != nil {
+		return err
 	}
 	if len(args) == 0 {
 		return launch(a, nil)
@@ -46,7 +50,9 @@ func run(args []string) error {
 	case "sync":
 		return syncNow(a)
 	}
-	if a == copilot {
+	// Only a typed "copilot" hands every argument to Copilot: the panes run
+	// this binary again with internal commands and inherit GOLLUM_AGENT.
+	if typed && a == copilot {
 		return launch(a, args)
 	}
 	switch args[0] {
@@ -83,6 +89,22 @@ func run(args []string) error {
 		return runAgent(a, args[2:])
 	}
 	return launch(a, args)
+}
+
+// pickAgent chooses the agent: a leading "claude" or "copilot" argument, then
+// env (GOLLUM_AGENT), then Claude Code. typed reports the first case.
+func pickAgent(args []string, env string) (a *agent, rest []string, typed bool, err error) {
+	a = claude
+	if v := strings.ToLower(strings.TrimSpace(env)); v != "" {
+		if a, err = agentByBin(v); err != nil {
+			return nil, nil, false, fmt.Errorf("GOLLUM_AGENT=%q: want claude or copilot", env)
+		}
+	}
+	if len(args) > 0 && (args[0] == claude.bin || args[0] == copilot.bin) {
+		a, _ = agentByBin(args[0])
+		return a, args[1:], true, nil
+	}
+	return a, args, false, nil
 }
 
 func syncNow(a *agent) error {

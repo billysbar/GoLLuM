@@ -35,6 +35,7 @@ go build -o gollum .     # then put it somewhere on your PATH
 |---|---|
 | `gollum [args...]` | Start Claude Code with history on top; arguments are passed on |
 | `gollum copilot [args...]` | The same for Copilot CLI |
+| `gollum claude [args...]` | Claude Code, whatever the default |
 | `gollum browse`, `gollum copilot browse` | Browse and search every archived session |
 | `gollum sync`, `gollum copilot sync` | Update the archive now |
 | `gollum view <file.jsonl>` | Open one session file |
@@ -72,6 +73,12 @@ Optional, in `~/.config/gollum/config.json`:
   "archive": true,
   "keys": { "switch": "F2", "zoom": "F3", "hide": "F4", "shrink": "F5", "grow": "F6" }
 }
+```
+
+To make Copilot the default for `gollum`, `gollum browse` and `gollum sync`:
+
+```sh
+export GOLLUM_AGENT=copilot   # or claude; `gollum claude ...` still overrides it
 ```
 
 Keys use tmux names, such as `M-h` for Option-H. In iTerm2 that needs the left
