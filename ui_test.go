@@ -166,3 +166,24 @@ func TestCtrlC(t *testing.T) {
 		t.Fatal("exit was not called")
 	}
 }
+
+func TestHintWithoutFocus(t *testing.T) {
+	m := testModel(t)
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m.Update(tea.BlurMsg{})
+	if v := ansi.Strip(m.View()); strings.Contains(v, "y copy") {
+		t.Fatalf("a saved session has no switch key to offer:\n%s", v)
+	}
+	m.switchKey = "M-h"
+	if v := ansi.Strip(m.View()); !strings.Contains(v, "M-h or click here · then y copy · c code") {
+		t.Fatalf("unfocused live pane should say how to reach the copy keys:\n%s", v)
+	}
+	m.Update(tea.FocusMsg{})
+	if v := ansi.Strip(m.View()); strings.Contains(v, "click here") || !strings.Contains(v, "y copy · c code") {
+		t.Fatalf("focused pane should show its own keys:\n%s", v)
+	}
+	m.Update(tea.WindowSizeMsg{Width: minListW + minOutW, Height: 30})
+	if v := ansi.Strip(m.View()); !strings.Contains(v, "y copy") {
+		t.Fatalf("copy keys should survive a narrow pane:\n%s", v)
+	}
+}

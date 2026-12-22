@@ -77,6 +77,7 @@ type model struct {
 	lastCode  int // code block copied last, counting back from the newest
 	now       func() time.Time
 	quitHint  string
+	switchKey string // tmux key that moves focus here, when live
 }
 
 func newModel(tr transcript, style string) *model {
@@ -106,6 +107,8 @@ func runViewer(path, state string) error {
 	m.focused = state == "" // a live session starts with the agent focused
 	if state == "" {
 		m.quitHint = "q quit"
+	} else if conf, err := loadConfig(); err == nil {
+		m.switchKey = conf.Keys.Switch // launch has already refused a bad config
 	}
 	return runProgram(m)
 }
@@ -707,13 +710,16 @@ func (m *model) View() string {
 			}
 		}
 		if m.inOut {
-			outHint = "↑↓ scroll · tab pick · enter open · t all · y copy · c code · ← prompts"
+			outHint = "y copy · c code · ↑↓ scroll · tab pick · enter open · t all · ← prompts"
 		} else {
-			outHint = "→ output · t open all · y copy · c code · < > width"
+			outHint = "y copy · c code · → output · t open all · < > width"
 		}
 		if m.quitHint != "" {
 			outHint = m.quitHint + " · " + outHint
 		}
+	} else if m.switchKey != "" {
+		// The keys only reach this pane once it has focus.
+		outHint = m.switchKey + " or click here · then y copy · c code"
 	}
 	body := strings.Split(m.out.View(), "\n")
 	if m.ask != "" {
