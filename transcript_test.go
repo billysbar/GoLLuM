@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 func prompts(tr *transcript) string {
@@ -83,6 +85,28 @@ func TestMessageWhileWorkingStaysInTurn(t *testing.T) {
 	}
 	if it := tr.turns[0].items; len(it) != 2 || it[0].kind != itemUser || it[1].text != "ok" {
 		t.Fatalf("items = %+v", it)
+	}
+}
+
+func TestSummaryIsKept(t *testing.T) {
+	var tr transcript
+	tr.addAll([]byte(`{"type":"user","message":{"content":"go"}}
+{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"","signature":"x"}]}}
+{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"The c key copies code blocks."}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"done"}]}}
+`))
+	it := tr.turns[0].items
+	if len(it) != 3 || it[0].kind != itemSummary || it[0].text != "The c key copies code blocks." ||
+		it[1].kind != itemTool || it[2].kind != itemText {
+		t.Fatalf("items = %+v", it)
+	}
+	r := renderer{style: "dark", open: map[foldKey]bool{}}
+	if err := r.resize(60); err != nil {
+		t.Fatal(err)
+	}
+	if v := ansi.Strip(strings.Join(r.turn(0, &tr.turns[0], "").lines, "\n")); !strings.Contains(v, "The c key copies code blocks.") {
+		t.Fatalf("summary not shown:\n%s", v)
 	}
 }
 

@@ -113,6 +113,10 @@ func (r *renderer) turn(idx int, t *turn, status string) page {
 		case itemNote:
 			p.gap()
 			p.add(dim.Render(ansi.Wrap(it.text, r.width, "")))
+		case itemSummary:
+			p.gap()
+			p.add(dim.Italic(true).Render(ansi.Wrap(it.text, r.width, "")))
+			p.gap()
 		case itemUser:
 			p.gap()
 			for _, l := range strings.Split(ansi.Wrap(it.text, max(r.width-2, 10), ""), "\n") {

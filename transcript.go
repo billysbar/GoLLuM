@@ -18,7 +18,8 @@ const (
 	itemText itemKind = iota
 	itemTool
 	itemNote
-	itemUser // a message sent while the turn was still running
+	itemUser    // a message sent while the turn was still running
+	itemSummary // Claude Code's short stand-in for prose it did not save as text
 )
 
 type item struct {
@@ -180,6 +181,7 @@ type record struct {
 type block struct {
 	Type      string          `json:"type"`
 	Text      string          `json:"text"`
+	Thinking  string          `json:"thinking"`
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	Input     json.RawMessage `json:"input"`
@@ -250,6 +252,13 @@ func (t *transcript) assistant(r record) bool {
 		switch b.Type {
 		case "text":
 			it = item{kind: itemText, text: clean(b.Text)}
+			if it.text == "" {
+				continue
+			}
+		case "thinking":
+			// Usually empty. When not, it is the summary the agent's own window
+			// shows, and sometimes the only record of what was said.
+			it = item{kind: itemSummary, text: clean(b.Thinking)}
 			if it.text == "" {
 				continue
 			}
