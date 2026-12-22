@@ -175,11 +175,11 @@ func TestHintWithoutFocus(t *testing.T) {
 		t.Fatalf("a saved session has no switch key to offer:\n%s", v)
 	}
 	m.switchKey = "M-h"
-	if v := ansi.Strip(m.View()); !strings.Contains(v, "M-h or click here · then y copy · c code") {
+	if v := ansi.Strip(m.View()); !strings.Contains(v, "M-h or click here · then y copy reply · c copy code block") {
 		t.Fatalf("unfocused live pane should say how to reach the copy keys:\n%s", v)
 	}
 	m.Update(tea.FocusMsg{})
-	if v := ansi.Strip(m.View()); strings.Contains(v, "click here") || !strings.Contains(v, "y copy · c code") {
+	if v := ansi.Strip(m.View()); strings.Contains(v, "click here") || !strings.Contains(v, "y copy reply · c copy code block") {
 		t.Fatalf("focused pane should show its own keys:\n%s", v)
 	}
 	m.Update(tea.WindowSizeMsg{Width: minListW + minOutW, Height: 30})

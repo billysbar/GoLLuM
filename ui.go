@@ -710,16 +710,16 @@ func (m *model) View() string {
 			}
 		}
 		if m.inOut {
-			outHint = "y copy · c code · ↑↓ scroll · tab pick · enter open · t all · ← prompts"
+			outHint = "y copy reply · c copy code block · ↑↓ scroll · tab pick · enter open · t all · ← prompts"
 		} else {
-			outHint = "y copy · c code · → output · t open all · < > width"
+			outHint = "y copy reply · c copy code block · → output · t open all · < > width"
 		}
 		if m.quitHint != "" {
 			outHint = m.quitHint + " · " + outHint
 		}
 	} else if m.switchKey != "" {
 		// The keys only reach this pane once it has focus.
-		outHint = m.switchKey + " or click here · then y copy · c code"
+		outHint = m.switchKey + " or click here · then y copy reply · c copy code block"
 	}
 	body := strings.Split(m.out.View(), "\n")
 	if m.ask != "" {
