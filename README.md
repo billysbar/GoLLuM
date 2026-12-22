@@ -81,6 +81,14 @@ To make Copilot the default for `gollum`, `gollum browse` and `gollum sync`:
 export GOLLUM_AGENT=copilot   # or claude; `gollum claude ...` still overrides it
 ```
 
+The variable belongs to one shell, so each terminal window can have its own
+agent: leave it unset in one window and plain `gollum` runs Claude Code, export
+it in another and plain `gollum` runs Copilot. Both can run at once. To set it
+for you rather than by hand, put the `export` in a project's `.envrc` with
+[direnv](https://direnv.net), or in a terminal profile's start-up command, such
+as iTerm2's Profile → General → Send text at start. Not in `~/.zshrc`, which
+would set it in every window.
+
 Keys use tmux names, such as `M-h` for Option-H. In iTerm2 that needs the left
 Option key set to `Esc+`.
 
