@@ -39,6 +39,7 @@ go build -o gollum .     # then put it somewhere on your PATH
 | `gollum browse`, `gollum copilot browse` | Browse and search every archived session |
 | `gollum sync`, `gollum copilot sync` | Update the archive now |
 | `gollum view <file.jsonl>` | Open one session file |
+| `gollum --help` | List these commands |
 
 These keys work anywhere:
 
@@ -57,12 +58,33 @@ These work in the history pane:
 | `↑` `↓` | Choose a prompt, or scroll the output |
 | `←` `→` | Move between prompts and output |
 | `PgUp` `PgDn` | Scroll the output |
+| `Home` `End` | First or last prompt, or top or bottom of the output |
 | Double-click, or `r` | Run that prompt again, after asking (live sessions only) |
 | `/` | Filter by prompt or output; `Esc` clears |
 | `Tab` then `Enter`, or click | Open one tool call or diff |
 | `t` | Open or close everything |
 | `y` / `c` | Copy the reply / a code block (repeat `c` for earlier blocks) |
 | `<` `>` | Change the list width |
+
+When asked whether to run a prompt again, choose Yes or No with `←` `→` and
+`Enter`, press `y` or `n`, or click. `Esc` cancels. A prompt cannot be run again
+while the agent is still working.
+
+Dimmed italic text in the output is Claude Code's own summary, shown where it
+did not save the full text. `y` leaves it out.
+
+These work in the `gollum browse` list:
+
+| Key | |
+|---|---|
+| `↑` `↓`, `PgUp` `PgDn` | Choose a session |
+| `Enter`, or click the chosen one | Open it, with the history pane's keys |
+| `/` | Search the prompts and output of every session |
+| `Esc` | Clear the search, or go back to the list from a session |
+| `q` | Quit |
+
+A search finds prompts where every word appears in the prompt or its output, and
+lists the newest 200.
 
 ## Configure
 
@@ -74,6 +96,13 @@ Optional, in `~/.config/gollum/config.json`:
   "keys": { "switch": "F2", "zoom": "F3", "hide": "F4", "shrink": "F5", "grow": "F6" }
 }
 ```
+
+`"archive": false` stops archiving during live sessions only: `gollum browse` and
+`gollum sync` still update the archive.
+
+Keys use tmux names, such as `M-h` for Option-H. In iTerm2 that needs the left
+Option key set to `Esc+`. Plain characters are refused, because they belong to
+the agent, and so is using one key twice.
 
 To make Copilot the default for `gollum`, `gollum browse` and `gollum sync`:
 
@@ -87,15 +116,17 @@ it in another and plain `gollum` runs Copilot. Both can run at once. To set it
 for you rather than by hand, put the `export` in a project's `.envrc` with
 [direnv](https://direnv.net), or in a terminal profile's start-up command, such
 as iTerm2's Profile → General → Send text at start. Not in `~/.zshrc`, which
-would set it in every window.
+would set it in every window. The status bar shows each window's agent and the
+folder it was launched from.
 
-Keys use tmux names, such as `M-h` for Option-H. In iTerm2 that needs the left
-Option key set to `Esc+`.
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` move GoLLuM's own files. Agents' sessions
+are found through `CLAUDE_CONFIG_DIR` and `COPILOT_HOME` if those are set.
 
 ## Your data
 
 - Archives live in `~/.local/share/gollum/`: `history.db` for Claude Code and
-  `history-copilot.db` for Copilot. Delete a file to forget that history.
+  `history-copilot.db` for Copilot. Delete a file to forget that history. Pane
+  sizes are kept beside them in `layout.json`.
 - They hold full transcripts, **including any secrets that appeared in a
   session**. Only your user can read them, but they are not encrypted.
 - GoLLuM itself makes no network requests.

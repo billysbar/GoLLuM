@@ -32,5 +32,6 @@ Your data
   GoLLuM makes no network requests of its own. It archives full transcripts,
   INCLUDING ANY SECRETS THAT APPEARED IN A SESSION, in ~/.local/share/gollum/.
   Only your user can read them, but they are not encrypted. Delete that folder
-  to forget the history. To turn archiving off, put {"archive": false} in
-  ~/.config/gollum/config.json.
+  to forget the history. To stop archiving during sessions, put
+  {"archive": false} in ~/.config/gollum/config.json. "gollum browse" and
+  "gollum sync" still update the archive whenever you run them.
