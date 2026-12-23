@@ -43,8 +43,8 @@ bind -n %[5]s resize-pane -t :.0 -D 2
 set -g pane-border-style "fg=colour240"
 set -g pane-active-border-style "fg=colour173"
 set -g status-style "bg=default,fg=colour245"
-set -g status-left "#[fg=colour173,bold] GoLLuM#[nobold] · %[6]s#{?window_zoomed_flag, (zoomed),} "
-set -g status-left-length 40
+set -g status-left "#[fg=colour173,bold] GoLLuM#[nobold] · %[6]s · #{=/-40/…:@dir}#{?window_zoomed_flag, (zoomed),} "
+set -g status-left-length 80
 set -g window-status-format ""
 set -g window-status-current-format ""
 set -g status-right "%[1]s switch · %[2]s zoom · %[3]s hide history · %[4]s/%[5]s resize "
@@ -118,6 +118,13 @@ func launch(a *agent, args []string) error {
 	}
 	if _, err := output(append(start, exe, "_view", state)...); err != nil {
 		return err
+	}
+	// Tells windows apart. Set as an option so tmux never expands the path.
+	if cwd, err := os.Getwd(); err == nil {
+		// Doubled so that #[...] in a name is not read as a style.
+		if _, err := output("set-option", "-g", "@dir", strings.ReplaceAll(tilde(cwd), "#", "##")); err != nil {
+			return err
+		}
 	}
 	pane, err := output(append([]string{"split-window", "-v", "-l", fmt.Sprintf("%d%%", loadLayout().AgentPct),
 		"-t", "gollum", "-P", "-F", "#{pane_id}", exe, "_run", a.bin}, agentArgs...)...)
