@@ -175,15 +175,31 @@ func TestHintWithoutFocus(t *testing.T) {
 		t.Fatalf("a saved session has no switch key to offer:\n%s", v)
 	}
 	m.switchKey = "M-h"
-	if v := ansi.Strip(m.View()); !strings.Contains(v, "M-h or click here · then y copy reply · c copy code block") {
+	if v := ansi.Strip(m.View()); !strings.Contains(v, "M-h or click here · then y copy prompt + reply · c copy code block") {
 		t.Fatalf("unfocused live pane should say how to reach the copy keys:\n%s", v)
 	}
 	m.Update(tea.FocusMsg{})
-	if v := ansi.Strip(m.View()); strings.Contains(v, "click here") || !strings.Contains(v, "y copy reply · c copy code block") {
+	if v := ansi.Strip(m.View()); strings.Contains(v, "click here") || !strings.Contains(v, "y copy prompt + reply · c copy code block") {
 		t.Fatalf("focused pane should show its own keys:\n%s", v)
 	}
 	m.Update(tea.WindowSizeMsg{Width: minListW + minOutW, Height: 30})
 	if v := ansi.Strip(m.View()); !strings.Contains(v, "y copy") {
 		t.Fatalf("copy keys should survive a narrow pane:\n%s", v)
+	}
+}
+
+func TestCopyIncludesPrompt(t *testing.T) {
+	reply := []item{{kind: itemText, text: "one"}, {kind: itemTool, text: "ls"}, {kind: itemText, text: "two"}}
+	for _, c := range []struct {
+		turn turn
+		want string
+	}{
+		{turn{prompt: "why?\nsay", items: reply}, "> why?\n> say\n\none\n\ntwo"},
+		{turn{prompt: noPrompt, items: reply}, "one\n\ntwo"},
+		{turn{prompt: "why?", items: reply[1:2]}, ""},
+	} {
+		if got := exchange(&c.turn); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
 	}
 }

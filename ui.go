@@ -490,19 +490,32 @@ func (m *model) copy(s, what string) {
 }
 
 func (m *model) copyReply() {
-	var parts []string
 	if m.sel < len(m.tr.turns) {
-		for _, it := range m.tr.turns[m.sel].items {
-			if it.kind == itemText {
-				parts = append(parts, it.text)
-			}
+		if s := exchange(&m.tr.turns[m.sel]); s != "" {
+			m.copy(s, "prompt and reply")
+			return
 		}
 	}
-	if len(parts) == 0 {
-		m.say("no reply to copy")
-		return
+	m.say("no reply to copy")
+}
+
+// exchange is a turn's prompt, as a Markdown quote, followed by its reply. It is
+// empty if there is no reply yet.
+func exchange(t *turn) string {
+	var parts []string
+	if t.prompt != noPrompt {
+		parts = append(parts, "> "+strings.ReplaceAll(t.prompt, "\n", "\n> "))
 	}
-	m.copy(strings.Join(parts, "\n\n"), "reply")
+	replied := false
+	for _, it := range t.items {
+		if it.kind == itemText {
+			parts, replied = append(parts, it.text), true
+		}
+	}
+	if !replied {
+		return ""
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 var fence = regexp.MustCompile("(?ms)^[ ]*```[^\n]*\n(.*?)^[ ]*```[ ]*$")
@@ -719,16 +732,16 @@ func (m *model) View() string {
 			}
 		}
 		if m.inOut {
-			outHint = "y copy reply · c copy code block · ↑↓ scroll · tab pick · enter open · t all · ← prompts"
+			outHint = "y copy prompt + reply · c copy code block · ↑↓ scroll · tab pick · enter open · t all · ← prompts"
 		} else {
-			outHint = "y copy reply · c copy code block · → output · t open all · < > width"
+			outHint = "y copy prompt + reply · c copy code block · → output · t open all · < > width"
 		}
 		if m.quitHint != "" {
 			outHint = m.quitHint + " · " + outHint
 		}
 	} else if m.switchKey != "" {
 		// The keys only reach this pane once it has focus.
-		outHint = m.switchKey + " or click here · then y copy reply · c copy code block"
+		outHint = m.switchKey + " or click here · then y copy prompt + reply · c copy code block"
 	}
 	body := strings.Split(m.out.View(), "\n")
 	if m.ask != "" {

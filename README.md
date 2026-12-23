@@ -67,7 +67,8 @@ These work in the history pane:
 | `/` | Filter by prompt or output; `Esc` clears |
 | `Tab` then `Enter`, or click | Open one tool call or diff |
 | `t` | Open or close everything |
-| `y` / `c` | Copy the reply / a code block (repeat `c` for earlier blocks) |
+| `y` | Copy the prompt, as a `>` quote, and its reply |
+| `c` | Copy only the last code block in the reply, without the text around it; repeat for earlier blocks |
 | `<` `>` | Change the list width |
 
 When asked whether to run a prompt again, choose Yes or No with `←` `→` and
