@@ -87,7 +87,7 @@ func TestSelectionStaysVisible(t *testing.T) {
 func TestFolding(t *testing.T) {
 	m := testModel(t)
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 60})
-	press(m, "g")
+	press(m, "g", "t")
 	v := ansi.Strip(m.View())
 	if !strings.Contains(v, "3 tool calls") || !strings.Contains(v, "1 failed") || strings.Contains(v, "cmd-B") {
 		t.Fatalf("run should be grouped:\n%s", v)
@@ -95,13 +95,70 @@ func TestFolding(t *testing.T) {
 	if !strings.Contains(v, "1 + new") {
 		t.Fatalf("diff should be shown:\n%s", v)
 	}
-	press(m, "tab", "enter")
+	press(m, "tab", "tab", "enter")
 	if v = ansi.Strip(m.View()); !strings.Contains(v, "cmd-B") || strings.Contains(v, "out-B") {
 		t.Fatalf("group should open, its tools stay closed:\n%s", v)
 	}
 	press(m, "tab", "enter")
 	if v = ansi.Strip(m.View()); !strings.Contains(v, "out-A") || strings.Contains(v, "out-B") {
 		t.Fatalf("one tool should open:\n%s", v)
+	}
+}
+
+func TestSteps(t *testing.T) {
+	m := testModel(t)
+	first := &m.tr.turns[0]
+	first.items = append(first.items, item{kind: itemText, text: "all fixed"})
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 60})
+	press(m, "g")
+	view := func() string { return ansi.Strip(m.View()) }
+	reply := view()
+	if !strings.Contains(reply, "▸ Steps 4 tools · 1 file edited  +1 -1  1 failed") ||
+		strings.Contains(reply, "3 tool calls") || strings.Contains(reply, "+ new") {
+		t.Fatalf("tools should be one line:\n%s", reply)
+	}
+	if a, b, c := strings.Index(reply, "hello"), strings.Index(reply, "── Answer"), strings.Index(reply, "all fixed"); a < 0 || b < a || c < b {
+		t.Fatalf("the closing part should be marked:\n%s", reply)
+	}
+	press(m, "tab", "enter")
+	if v := view(); !strings.Contains(v, "▾ Steps") || !strings.Contains(v, "3 tool calls") || strings.Contains(v, "out-B") {
+		t.Fatalf("steps should open on their own:\n%s", v)
+	}
+	press(m, "t") // this turn already shows its steps
+	if v := view(); !strings.Contains(v, "out-B") {
+		t.Fatalf("t should open everything:\n%s", v)
+	}
+	press(m, "tab", "tab", "t")
+	if v := view(); !strings.Contains(v, "▸ Steps") || strings.Contains(v, "3 tool calls") {
+		t.Fatalf("t should return to the reply:\n%s", v)
+	}
+	if m.r.picked {
+		t.Error("something folded away is still picked")
+	}
+
+	first.done, first.items[2].done = false, false
+	m.render(false)
+	if v := view(); !strings.Contains(v, "4 tools · B cmd-B  running") || strings.Contains(v, "Answer") {
+		t.Fatalf("the current tool should show while working:\n%s", v)
+	}
+}
+
+func TestFilterOpensTool(t *testing.T) {
+	m := testModel(t)
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 60})
+	press(m, "/", "out-B")
+	if v := ansi.Strip(m.View()); !strings.Contains(v, "│ out-B") || strings.Contains(v, "│ out-A") {
+		t.Fatalf("only the match should open:\n%s", v)
+	}
+	press(m, "esc")
+	if v := ansi.Strip(m.View()); !strings.Contains(v, "▸ Steps") {
+		t.Fatalf("it should close again:\n%s", v)
+	}
+	press(m, "/", "cmd-B", "enter", "tab")
+	m.r.toggle(stepsKey(0))
+	m.render(false)
+	if v := ansi.Strip(m.View()); !strings.Contains(v, "▸ Steps") {
+		t.Fatalf("steps opened by a match should still close by hand:\n%s", v)
 	}
 }
 

@@ -257,7 +257,7 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 			m.inOut = true
 		}
 	case "t":
-		m.r.toggleAll()
+		m.r.more(m.sel)
 		m.render(false)
 	case "r":
 		m.askRerun()
@@ -371,7 +371,7 @@ func (m *model) refresh() {
 			if string(b) != m.tr.path {
 				m.tr = transcript{path: string(b)}
 				m.sel, m.top, m.follow, m.filter, m.ask = 0, 0, true, "", ""
-				m.r.open, m.r.picked = map[foldKey]bool{}, false
+				m.r.open, m.r.peek, m.r.picked = map[foldKey]bool{}, nil, false
 				m.render(false)
 			}
 		}
@@ -396,7 +396,7 @@ func (m *model) refresh() {
 
 // tickHeader keeps the elapsed time above the output counting.
 func (m *model) tickHeader() {
-	if m.sel < len(m.tr.turns) && m.running(m.sel) && m.stats(m.sel) != m.shown {
+	if m.sel < len(m.tr.turns) && m.running(m.sel) && m.when(m.sel) != m.shown {
 		m.render(m.follow && m.out.AtBottom())
 	}
 }
@@ -421,18 +421,43 @@ func (m *model) setFilter(s string) {
 	m.toMatch()
 }
 
-// toMatch scrolls to the first visible line containing the filter text.
+// toMatch scrolls to the first line containing the filter text, opening the tool
+// call it is in if it is nowhere else.
 func (m *model) toMatch() {
+	if len(m.r.peek) > 0 { // opened for the last match
+		m.r.peek = nil
+		m.render(false)
+	}
 	m.out.GotoTop()
-	if m.filter == "" {
+	if m.filter == "" || len(m.match) == 0 || m.sel >= len(m.tr.turns) || m.scrollTo(m.filter) {
 		return
 	}
+	t := &m.tr.turns[m.sel]
+	for i := range t.items {
+		if t.items[i].kind != itemTool || !t.items[i].contains(strings.ToLower(m.filter)) {
+			continue
+		}
+		m.r.reveal(m.sel, t, i)
+		m.render(false)
+		if !m.scrollTo(m.filter) { // split by wrapping, or cut off
+			for l, k := range m.page.folds {
+				if k == (foldKey{turn: m.sel, item: i}) {
+					m.out.SetYOffset(max(l-2, 0))
+				}
+			}
+		}
+		return
+	}
+}
+
+func (m *model) scrollTo(s string) bool {
 	for i, l := range m.page.lines {
-		if strings.Contains(strings.ToLower(ansi.Strip(l)), strings.ToLower(m.filter)) {
+		if strings.Contains(strings.ToLower(ansi.Strip(l)), strings.ToLower(s)) {
 			m.out.SetYOffset(max(i-2, 0))
-			return
+			return true
 		}
 	}
+	return false
 }
 
 func (m *model) move(by int) {
@@ -604,7 +629,8 @@ func (m *model) icon(i int) string {
 	return dim.Render("·")
 }
 
-func (m *model) stats(i int) string {
+// when says at what time a turn started and how long it took.
+func (m *model) when(i int) string {
 	t := &m.tr.turns[i]
 	var parts []string
 	if !t.at.IsZero() {
@@ -615,7 +641,16 @@ func (m *model) stats(i int) string {
 	} else if t.took > 0 {
 		parts = append(parts, shortDuration(t.took))
 	}
-	if n, failed := t.tools(); failed > 0 {
+	return strings.Join(parts, " · ")
+}
+
+// stats adds how many tools a turn used, which the output shows separately.
+func (m *model) stats(i int) string {
+	var parts []string
+	if s := m.when(i); s != "" {
+		parts = append(parts, s)
+	}
+	if n, failed := m.tr.turns[i].tools(); failed > 0 {
 		parts = append(parts, fmt.Sprintf("%s, %d failed", plural(n, "tool"), failed))
 	} else if n > 0 {
 		parts = append(parts, plural(n, "tool"))
@@ -670,8 +705,14 @@ func (m *model) render(toBottom bool) {
 		}
 		m.page = page{lines: []string{dim.Render(msg)}}
 	} else {
-		m.shown = m.stats(m.sel)
+		m.shown = m.when(m.sel)
 		m.page = m.r.turn(m.sel, &m.tr.turns[m.sel], dim.Render(m.shown))
+	}
+	if m.r.picked { // it may just have been folded away
+		m.r.picked = false
+		for _, k := range m.page.folds {
+			m.r.picked = m.r.picked || k == m.r.cursor
+		}
 	}
 	m.out.SetContent(strings.Join(m.page.lines, "\n"))
 	if toBottom {
@@ -736,9 +777,9 @@ func (m *model) View() string {
 			}
 		}
 		if m.inOut {
-			outHint = "y copy prompt + reply · c copy code block · ↑↓ scroll · tab pick · enter open · t all · ← prompts"
+			outHint = "y copy prompt + reply · c copy code block · ↑↓ scroll · tab pick · enter open · t steps · ← prompts"
 		} else {
-			outHint = "y copy prompt + reply · c copy code block · → output · t open all · < > width"
+			outHint = "y copy prompt + reply · c copy code block · → output · t steps · < > width"
 		}
 		if m.quitHint != "" {
 			outHint = m.quitHint + " · " + outHint

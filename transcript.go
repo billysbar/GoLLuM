@@ -33,6 +33,34 @@ type item struct {
 	failed bool
 }
 
+// changes counts the lines an edit added and removed.
+func (it *item) changes() (added, removed int) {
+	for _, l := range it.diff {
+		switch l.op {
+		case '+':
+			added++
+		case '-':
+			removed++
+		}
+	}
+	return added, removed
+}
+
+// contains reports whether a tool call mentions s, which must be lower case.
+func (it *item) contains(s string) bool {
+	for _, part := range []string{it.desc, it.text, it.result} {
+		if strings.Contains(strings.ToLower(part), s) {
+			return true
+		}
+	}
+	for _, l := range it.diff {
+		if strings.Contains(strings.ToLower(l.text), s) {
+			return true
+		}
+	}
+	return false
+}
+
 type diffLine struct {
 	num  int
 	op   byte // '+', '-', ' ', or 0 for a gap between hunks or files

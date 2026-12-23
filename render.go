@@ -33,11 +33,15 @@ var (
 	hit       = lipgloss.NewStyle().Foreground(colAccent).Bold(true).Underline(true)
 )
 
-// foldKey identifies something that can be opened: a tool call, or a run of them.
+// foldKey identifies something that can be opened: a tool call, a run of them, or
+// all of a turn's steps.
 type foldKey struct {
 	turn, item int
 	group      bool
 }
+
+// stepsKey is the line standing in for everything a turn did besides talking.
+func stepsKey(turn int) foldKey { return foldKey{turn: turn, item: -1} }
 
 type page struct {
 	lines []string
@@ -59,8 +63,10 @@ type renderer struct {
 	width  int
 	md     *glamour.TermRenderer
 	cache  map[string]string
-	open   map[foldKey]bool
-	all    bool // everything open, except keys in open
+	open   map[foldKey]bool // the opposite of what steps and all say
+	peek   map[foldKey]bool // open only while a filter matches inside
+	steps  bool             // every turn's steps shown
+	all    bool             // every tool call open
 	cursor foldKey
 	picked bool // cursor is shown
 }
@@ -77,11 +83,52 @@ func (r *renderer) resize(w int) error {
 	return nil
 }
 
-func (r *renderer) isOpen(k foldKey) bool { return r.all != r.open[k] }
+func (r *renderer) isOpen(k foldKey) bool {
+	usual := r.all
+	if k.item < 0 {
+		usual = r.steps
+	}
+	return r.peek[k] || usual != r.open[k]
+}
 
-func (r *renderer) toggle(k foldKey) { r.open[k] = !r.open[k] }
+func (r *renderer) toggle(k foldKey) {
+	want := !r.isOpen(k)
+	delete(r.peek, k)
+	if r.isOpen(k) != want {
+		r.open[k] = !r.open[k]
+	}
+}
 
-func (r *renderer) toggleAll() { r.all, r.open = !r.all, map[foldKey]bool{} }
+// more shows the next level of detail in every turn: only the reply, then the
+// steps, then everything open. It goes on from what the given turn shows now.
+func (r *renderer) more(turn int) {
+	switch open := r.isOpen(stepsKey(turn)); {
+	case open && r.all:
+		r.steps, r.all = false, false
+	case open:
+		r.steps, r.all = true, true
+	default:
+		r.steps, r.all = true, false
+	}
+	r.open, r.peek = map[foldKey]bool{}, nil
+}
+
+// reveal opens a tool call and whatever it is folded into.
+func (r *renderer) reveal(idx int, t *turn, i int) {
+	first := i
+	for plainTool(&t.items[i]) && first > 0 && plainTool(&t.items[first-1]) {
+		first--
+	}
+	r.peek = map[foldKey]bool{
+		stepsKey(idx):                         true,
+		{turn: idx, item: first, group: true}: true,
+		{turn: idx, item: i}:                  true,
+	}
+}
+
+// plainTool reports whether an item is a tool call that can join a group. Edits
+// are always listed individually.
+func plainTool(it *item) bool { return it.kind == itemTool && len(it.diff) == 0 }
 
 func (r *renderer) markdown(s string) string {
 	if out, ok := r.cache[s]; ok {
@@ -103,8 +150,17 @@ func (r *renderer) turn(idx int, t *turn, status string) page {
 	p := page{folds: map[int]foldKey{}}
 	p.add(title.Render(ansi.Wrap(t.prompt, r.width, "")))
 	p.add(status)
+	steps := r.summary(&p, idx, t)
+	answer := answerAt(t)
 	for i := 0; i < len(t.items); i++ {
 		it := &t.items[i]
+		if it.kind == itemTool && !steps {
+			continue
+		}
+		if i == answer {
+			p.gap()
+			p.add(rule("Answer", r.width))
+		}
 		switch it.kind {
 		case itemText:
 			p.gap()
@@ -129,7 +185,7 @@ func (r *renderer) turn(idx int, t *turn, status string) page {
 				continue
 			}
 			end := i + 1
-			for end < len(t.items) && t.items[end].kind == itemTool && len(t.items[end].diff) == 0 {
+			for end < len(t.items) && plainTool(&t.items[end]) {
 				end++
 			}
 			run := t.items[i:end]
@@ -148,6 +204,75 @@ func (r *renderer) turn(idx int, t *turn, status string) page {
 		}
 	}
 	return p
+}
+
+// answerAt finds the reply's closing part: the prose after the last tool call. It
+// is -1 if there is nothing to tell it apart from.
+func answerAt(t *turn) int {
+	if !t.done || t.interrupted {
+		return -1
+	}
+	at, tooled := -1, false
+	for i := len(t.items) - 1; i >= 0; i-- {
+		switch t.items[i].kind {
+		case itemTool:
+			tooled = true
+		case itemText:
+			if tooled {
+				return at
+			}
+			at = i
+		}
+	}
+	return -1
+}
+
+func rule(name string, w int) string {
+	return dim.Render("── "+name+" ") + border.Render(strings.Repeat("─", max(w-4-ansi.StringWidth(name), 0)))
+}
+
+// summary adds the line that stands for all of a turn's tool calls, and reports
+// whether they should be listed.
+func (r *renderer) summary(p *page, idx int, t *turn) bool {
+	n, failed := t.tools()
+	if n == 0 {
+		return false
+	}
+	added, removed, waiting := 0, 0, -1
+	files := map[string]bool{}
+	for i := range t.items {
+		it := &t.items[i]
+		if it.kind != itemTool {
+			continue
+		}
+		if !it.done {
+			waiting = i
+		}
+		if len(it.diff) > 0 {
+			plus, minus := it.changes()
+			added, removed, files[it.text] = added+plus, removed+minus, true
+		}
+	}
+	detail, status := plural(n, "tool"), ""
+	if len(files) > 0 {
+		detail += " · " + plural(len(files), "file") + " edited"
+		status = changeCount(added, removed)
+	}
+	if failed > 0 {
+		status = strings.TrimSpace(status + "  " + bad.Render(fmt.Sprintf("%d failed", failed)))
+	}
+	if waiting >= 0 && !t.done {
+		it := &t.items[waiting]
+		detail = plural(n, "tool") + " · " + it.tool + " " + toolSummary(it)
+		status = warn.Render("running")
+	}
+	k := stepsKey(idx)
+	r.fold(p, k, bold.Render("Steps"), dim.Render(detail), status)
+	return r.isOpen(k)
+}
+
+func changeCount(added, removed int) string {
+	return good.Render(fmt.Sprintf("+%d", added)) + " " + bad.Render(fmt.Sprintf("-%d", removed))
 }
 
 // fold adds a clickable line with an open/closed marker.
@@ -228,18 +353,11 @@ func (r *renderer) tool(p *page, k foldKey, it *item, turnDone bool) {
 }
 
 func (r *renderer) edit(p *page, k foldKey, it *item) {
-	added, removed, widest := 0, 0, 0
+	widest := 0
 	for _, l := range it.diff {
-		switch l.op {
-		case '+':
-			added++
-		case '-':
-			removed++
-		}
 		widest = max(widest, l.num)
 	}
-	r.fold(p, k, toolName.Render(it.tool), it.text,
-		good.Render(fmt.Sprintf("+%d", added))+" "+bad.Render(fmt.Sprintf("-%d", removed)))
+	r.fold(p, k, toolName.Render(it.tool), it.text, changeCount(it.changes()))
 	limit := diffPreview
 	if r.isOpen(k) {
 		limit = maxDiffLines

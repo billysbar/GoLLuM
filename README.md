@@ -8,9 +8,9 @@ GitHub Copilot CLI session, and keeps a permanent, searchable archive of both.
 ```
 ╭─ Prompts (3) ────────────╮╭─ Output ───────────────────────────────╮
 │  ✓ add a config file     ││why is the build failing?               │
-│    14:02 · 1m 12s        ││14:05 · 48s · 7 tools, 1 failed         │
-│▌ ⠹ why is the build fai… ││                                        │
-│▌   14:05 · 48s · 7 tools ││▸ 6 tool calls  1 failed                │
+│    14:02 · 1m 12s        ││14:05 · 48s                             │
+│▌ ⠹ why is the build fai… ││▸ Steps 7 tools · Bash go build  running│
+│▌   14:05 · 48s · 7 tools ││                                        │
 ╰──────────────────────────╯╰────────────────────────────────────────╯
  the real, unmodified agent runs down here
  ❯
@@ -65,11 +65,15 @@ These work in the history pane:
 | `Home` `End` | First or last prompt, or top or bottom of the output |
 | Double-click, or `r` | Run that prompt again, after asking (live sessions only) |
 | `/` | Filter by prompt or output; `Esc` clears |
-| `Tab` then `Enter`, or click | Open one tool call or diff |
-| `t` | Open or close everything |
+| `Tab` then `Enter`, or click | Open the steps, or one tool call or diff in them |
+| `t` | Show the steps in every reply, then everything in them, then only replies |
 | `y` | Copy the prompt, as a `>` quote, and its reply |
 | `c` | Copy only the last code block in the reply, without the text around it; repeat for earlier blocks |
 | `<` `>` | Change the list width |
+
+The output shows what the agent said. Its tool calls and diffs are folded into one
+**Steps** line, which counts them and any changed lines. A filter that matches
+only inside a tool call opens it.
 
 When asked whether to run a prompt again, choose Yes or No with `←` `→` and
 `Enter`, press `y` or `n`, or click. No is chosen to begin with. `Esc`, or a click
