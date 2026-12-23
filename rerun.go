@@ -29,7 +29,7 @@ func (m *model) askRerun() {
 		m.say(why)
 		return
 	}
-	m.ask = m.tr.turns[m.sel].prompt
+	m.ask, m.askNo = m.tr.turns[m.sel].prompt, false
 }
 
 func (m *model) cannotRerun() string {
@@ -61,7 +61,13 @@ func (m *model) answerRerun(yes bool) tea.Cmd {
 }
 
 func (m *model) askLines() []string {
-	lines := []string{title.Render("Run this prompt again?"), "", bold.Render(yesButton) + "  " + noButton, ""}
+	yes, no := yesButton, noButton
+	if picked := title.Reverse(true); m.askNo {
+		no = picked.Render(no)
+	} else {
+		yes = picked.Render(yes)
+	}
+	lines := []string{title.Render("Run this prompt again?"), "", yes + "  " + no, ""}
 	return append(lines, strings.Split(ansi.Wrap(m.ask, m.out.Width, ""), "\n")...)
 }
 

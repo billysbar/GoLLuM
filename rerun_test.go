@@ -67,10 +67,37 @@ func TestRunAgain(t *testing.T) {
 		t.Fatalf("sent = %q", sent)
 	}
 
+	for _, c := range []struct {
+		keys []tea.KeyType
+		runs bool
+	}{
+		{[]tea.KeyType{tea.KeyRight, tea.KeyEnter}, false},
+		{[]tea.KeyType{tea.KeyEnter}, true}, // opens on Yes again after No
+		{[]tea.KeyType{tea.KeyRight, tea.KeyLeft, tea.KeyEnter}, true},
+		{[]tea.KeyType{tea.KeyTab, tea.KeyEnter}, false},
+		{[]tea.KeyType{tea.KeyRight, tea.KeyRunes}, true}, // y, whatever is highlighted
+	} {
+		sent = nil
+		double()
+		for _, k := range c.keys {
+			msg := tea.KeyMsg{Type: k}
+			if k == tea.KeyRunes {
+				msg.Runes = []rune("y")
+			}
+			if _, cmd := m.Update(msg); cmd != nil {
+				m.Update(cmd())
+			}
+		}
+		if m.ask != "" || (len(sent) == 1) != c.runs {
+			t.Fatalf("%v: ask = %q, sent = %q", c.keys, m.ask, sent)
+		}
+	}
+
+	sent = nil
 	last := &m.tr.turns[len(m.tr.turns)-1]
 	double()
 	last.done, last.last = false, time.Now() // starts working while the question is open
-	if cmd := m.key(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil || len(sent) != 1 {
+	if cmd := m.key(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil || len(sent) != 0 {
 		t.Fatal("must not type into a working agent")
 	}
 	double()

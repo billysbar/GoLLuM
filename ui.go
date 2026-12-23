@@ -65,6 +65,7 @@ type model struct {
 
 	shown     string // stats line currently above the output
 	ask       string // prompt waiting for "run again?" to be answered
+	askNo     bool   // the No button is highlighted, not Yes
 	send      func(prompt string) error
 	clicked   int // prompt clicked last, for spotting a double click
 	clickedAt time.Time
@@ -166,7 +167,15 @@ func (m *model) resize(w, h int) {
 func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 	if m.ask != "" {
 		switch msg.String() {
-		case "y", "Y", "enter":
+		case "left", "h":
+			m.askNo = false
+		case "right", "l":
+			m.askNo = true
+		case "tab", "shift+tab":
+			m.askNo = !m.askNo
+		case "enter":
+			return m.answerRerun(!m.askNo)
+		case "y", "Y":
 			return m.answerRerun(true)
 		case "n", "N", "esc", "q", "ctrl+c":
 			return m.answerRerun(false)
@@ -724,7 +733,7 @@ func (m *model) View() string {
 	body := strings.Split(m.out.View(), "\n")
 	if m.ask != "" {
 		out, body = "Run again", m.askLines()
-		listHint, outHint = "", "enter or y yes · esc or n no"
+		listHint, outHint = "", "←→ choose · enter select · y yes · esc or n no"
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top,
 		box(name, listHint, m.listLines(lw-2), lw, m.h, m.focused && !m.inOut && m.ask == ""),
