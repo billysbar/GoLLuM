@@ -40,7 +40,7 @@ go build -o gollum .     # then put it somewhere on your PATH
 | `gollum [args...]` | Start Claude Code with history on top; arguments are passed on |
 | `gollum copilot [args...]` | The same for Copilot CLI |
 | `gollum claude [args...]` | Claude Code, whatever the default |
-| `gollum browse`, `gollum copilot browse` | Browse and search every archived session |
+| `gollum browse`, `gollum copilot browse` | Browse, search and resume archived sessions |
 | `gollum sync`, `gollum copilot sync` | Update the archive now |
 | `gollum view <file.jsonl>` | Open one session file |
 | `gollum --help` | List these commands |
@@ -83,10 +83,15 @@ These work in the `gollum browse` list:
 | Key | |
 |---|---|
 | `↑` `↓`, `PgUp` `PgDn` | Choose a session |
-| `Enter`, or click the chosen one | Open it, with the history pane's keys |
+| `Enter`, or click the chosen one | Read it, with the history pane's keys |
+| `o` | Resume it live in its original folder; also works while reading it |
 | `/` | Search the prompts and output of every session |
 | `Esc` | Clear the search, or go back to the list from a session |
 | `q` | Quit |
+
+To run an old prompt again, resume its session with `o`, then use `F2` and `r`. A
+session cannot be resumed once the agent has deleted its own copy or the folder
+is gone, but it can still be read.
 
 A search finds prompts where every word appears in the prompt or its output, and
 lists the newest 200.

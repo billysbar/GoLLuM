@@ -353,3 +353,35 @@ func (s *store) load(session int64) (transcript, error) {
 	tr.addAll(raw)
 	return tr, nil
 }
+
+// resumable finds the agent's own copy of an archived session. The archive alone
+// is not enough to continue one.
+func (s *store) resumable(session int64) (resumable, error) {
+	var path string
+	if err := s.db.QueryRow("SELECT path FROM sessions WHERE id = ?", session).Scan(&path); err != nil {
+		return resumable{}, err
+	}
+	if _, err := os.Stat(filepath.Join(s.root, path)); err != nil {
+		return resumable{}, errors.New("the agent no longer has this session")
+	}
+	tr, err := s.load(session)
+	if err != nil {
+		return resumable{}, err
+	}
+	if tr.cwd == "" {
+		return resumable{}, errors.New("its folder was not recorded")
+	}
+	if fi, err := os.Stat(tr.cwd); err != nil || !fi.IsDir() {
+		return resumable{}, errors.New("its folder is gone: " + tilde(tr.cwd))
+	}
+	return resumable{sessionID(path), tr.cwd}, nil
+}
+
+// sessionID reads the id from a session file's path, which is <id>.jsonl or, for
+// Copilot, <id>/events.jsonl.
+func sessionID(path string) string {
+	if filepath.Base(path) == "events.jsonl" {
+		return filepath.Base(filepath.Dir(path))
+	}
+	return strings.TrimSuffix(filepath.Base(path), ".jsonl")
+}

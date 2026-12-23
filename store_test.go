@@ -4,7 +4,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func TestArchive(t *testing.T) {
@@ -68,6 +71,60 @@ func TestArchive(t *testing.T) {
 		}
 		if fi.Mode().Perm() != want {
 			t.Errorf("%s is %v, want %v", path, fi.Mode().Perm(), want)
+		}
+	}
+}
+
+func TestResumeFromBrowser(t *testing.T) {
+	dir := t.TempDir()
+	root, work := filepath.Join(dir, "sessions"), filepath.Join(dir, "work")
+	if err := os.Mkdir(work, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ agent, path, line string }{
+		{"claude", "p/abc-1.jsonl", `{"type":"user","cwd":"` + work + `","message":{"content":"go"}}`},
+		{"copilot", "abc-1/events.jsonl", `{"type":"session.start","data":{"context":{"cwd":"` + work + `"}}}` + "\n" + `{"type":"user.message","data":{"content":"go"}}`},
+	} {
+		a, err := agentByBin(tc.agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(root, a.bin, tc.path)
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		appendTo(t, file, tc.line+"\n")
+		st, err := openStoreAt(filepath.Join(dir, a.db), filepath.Join(root, a.bin), a.patterns)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st.Close()
+		if _, err := st.sync(context.Background(), nil); err != nil {
+			t.Fatal(err)
+		}
+		b := &browser{st: st, agent: a, style: "dark"}
+		b.reload()
+		b.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+		press(b, "/", "o")
+		if b.resume != nil || b.query != "o" {
+			t.Fatalf("%s: o should be typed into a search", a.bin)
+		}
+		press(b, "esc", "o")
+		if b.resume == nil || *b.resume != (resumable{"abc-1", work}) {
+			t.Fatalf("%s: resume = %+v, note %q", a.bin, b.resume, b.note)
+		}
+		b.resume = nil
+		press(b, "enter", "o")
+		if b.open == nil || b.resume == nil {
+			t.Fatalf("%s: could not resume from inside the session", a.bin)
+		}
+		b.resume = nil
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+		press(b, "o")
+		if b.resume != nil || !strings.Contains(b.open.flash, "no longer has") {
+			t.Fatalf("%s: a deleted session was offered: %+v, %q", a.bin, b.resume, b.open.flash)
 		}
 	}
 }

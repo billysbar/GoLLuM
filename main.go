@@ -13,7 +13,7 @@ import (
 )
 
 const usage = `gollum [args...]            start Claude Code with history on top
-gollum browse               browse and search every archived session
+gollum browse               browse, search and resume archived sessions
 gollum sync                 update the archive now
 
 gollum copilot [args...]    the same three for Copilot CLI, with its own archive
@@ -44,10 +44,13 @@ func run(args []string) error {
 	if len(args) == 0 {
 		return launch(a, nil)
 	}
-	switch args[0] {
-	case "browse":
-		return runBrowser(a)
-	case "sync":
+	if args[0] == "browse" || args[0] == "sync" {
+		if a, err = trailingAgent(a, typed, args); err != nil {
+			return err
+		}
+		if args[0] == "browse" {
+			return runBrowser(a)
+		}
 		return syncNow(a)
 	}
 	// Only a typed "copilot" hands every argument to Copilot: the panes run
@@ -105,6 +108,20 @@ func pickAgent(args []string, env string) (a *agent, rest []string, typed bool, 
 		return a, args[1:], true, nil
 	}
 	return a, args, false, nil
+}
+
+// trailingAgent lets "gollum browse copilot" mean "gollum copilot browse", and
+// refuses anything else after the command.
+func trailingAgent(a *agent, typed bool, args []string) (*agent, error) {
+	if len(args) == 1 {
+		return a, nil
+	}
+	if len(args) == 2 {
+		if b, err := agentByBin(args[1]); err == nil && (!typed || a == b) {
+			return b, nil
+		}
+	}
+	return nil, fmt.Errorf("usage: gollum [claude|copilot] %s", args[0])
 }
 
 func syncNow(a *agent) error {

@@ -39,3 +39,25 @@ func TestPickAgent(t *testing.T) {
 		}
 	}
 }
+
+func TestTrailingAgent(t *testing.T) {
+	for _, tc := range []struct {
+		a     *agent
+		typed bool
+		args  []string
+		want  *agent // nil for an error
+	}{
+		{copilot, false, []string{"browse"}, copilot},
+		{claude, false, []string{"browse", "copilot"}, copilot},
+		{copilot, false, []string{"sync", "claude"}, claude},
+		{copilot, true, []string{"browse", "copilot"}, copilot},
+		{claude, true, []string{"browse", "copilot"}, nil},
+		{claude, false, []string{"browse", "copilt"}, nil},
+		{claude, false, []string{"browse", "copilot", "x"}, nil},
+	} {
+		got, err := trailingAgent(tc.a, tc.typed, tc.args)
+		if got != tc.want || (err != nil) != (tc.want == nil) {
+			t.Errorf("trailingAgent(%s, %v, %q) = %v, %v", tc.a.bin, tc.typed, tc.args, got, err)
+		}
+	}
+}

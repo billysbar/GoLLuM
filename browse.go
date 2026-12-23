@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"sync/atomic"
 
@@ -33,19 +34,40 @@ type browser struct {
 	total   atomic.Int64
 	note    string
 	open    *model
+	resume  *resumable // session to continue once the browser has closed
 }
 
+// resumable is a session its agent can still continue.
+type resumable struct{ id, dir string }
+
 func runBrowser(a *agent) error {
+	r, err := browse(a)
+	if err != nil || r == nil {
+		return err
+	}
+	// Agents look sessions up by folder. PWD goes too, as programs trust it.
+	if err := os.Chdir(r.dir); err != nil {
+		return err
+	}
+	if err := os.Setenv("PWD", r.dir); err != nil {
+		return err
+	}
+	return launch(a, []string{"--resume=" + r.id})
+}
+
+// browse returns the session chosen to be resumed, or nil.
+func browse(a *agent) (*resumable, error) {
 	st, err := openStore(a)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer st.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	b := &browser{st: st, agent: a, ctx: ctx, style: terminalStyle(), syncing: true}
 	b.reload()
-	return runProgram(b)
+	err = runProgram(b)
+	return b.resume, err
 }
 
 func (b *browser) Init() tea.Cmd {
@@ -99,6 +121,8 @@ func (b *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch msg.String() {
 			case "q", "ctrl+c":
 				return b, tea.Quit
+			case "o":
+				return b, b.resumeSession()
 			case "backspace":
 				b.open = nil
 				return b, nil
@@ -136,6 +160,9 @@ func (b *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (b *browser) key(msg tea.KeyMsg) tea.Cmd {
+	if !b.syncing {
+		b.note = ""
+	}
 	switch msg.Type {
 	case tea.KeyCtrlC:
 		return tea.Quit
@@ -178,6 +205,8 @@ func (b *browser) key(msg tea.KeyMsg) tea.Cmd {
 		return tea.Quit
 	case "/":
 		b.typing = true
+	case "o":
+		return b.resumeSession()
 	case "k":
 		b.move(-1)
 	case "j":
@@ -188,6 +217,25 @@ func (b *browser) key(msg tea.KeyMsg) tea.Cmd {
 		b.move(len(b.rows))
 	}
 	return nil
+}
+
+// resumeSession closes the browser to continue the chosen session, or says why
+// that is not possible.
+func (b *browser) resumeSession() tea.Cmd {
+	if b.sel >= len(b.rows) {
+		return nil
+	}
+	r, err := b.st.resumable(b.rows[b.sel].session)
+	if err != nil {
+		if why := "cannot resume: " + oneLine(err.Error()); b.open != nil {
+			b.open.say(why)
+		} else {
+			b.note = why
+		}
+		return nil
+	}
+	b.resume = &r
+	return tea.Quit
 }
 
 func (b *browser) enter() {
@@ -201,7 +249,7 @@ func (b *browser) enter() {
 		return
 	}
 	m := newModel(tr, b.style)
-	m.quitHint = "esc back"
+	m.quitHint = "esc back · o resume session"
 	m.sel = max(len(tr.turns)-1, 0)
 	if e.turn >= 0 {
 		m.sel = min(e.turn, m.sel)
@@ -259,7 +307,7 @@ func (b *browser) View() string {
 	if len(b.rows) == 0 && !b.syncing {
 		lines = []string{dim.Render("  Nothing found.")}
 	}
-	hint := "↑↓ choose · enter open · / search everything · q quit"
+	hint := "↑↓ choose · enter read · o resume session · / search everything · q quit"
 	if b.typing {
 		hint = "type to search · enter keep · esc clear"
 	}
