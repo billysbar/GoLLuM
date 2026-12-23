@@ -116,6 +116,16 @@ Option key set to `Esc+`.
 go vet ./... && go test -race ./...
 ```
 
+## Share a binary
+
+```sh
+./release.sh
+```
+
+This writes `dist/gollum-macos-arm64.zip` for Apple Silicon Macs: the binary,
+install steps and licences, but no source. It is not signed by Apple, so
+recipients clear a quarantine flag once, as `INSTALL.txt` explains.
+
 ## Licence
 
 [MIT](LICENSE)

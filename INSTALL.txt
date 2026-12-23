@@ -1,0 +1,36 @@
+GoLLuM for macOS (Apple Silicon)
+
+GoLLuM puts your prompt and output history on top of a real Claude Code or
+GitHub Copilot CLI session, and keeps a searchable archive of both.
+
+You need
+  - a Mac with an M-series chip
+  - tmux 3.5 or later:  brew install tmux
+  - Claude Code or GitHub Copilot CLI, installed and signed in
+
+Install
+  The binary is not signed with an Apple developer certificate, so macOS blocks
+  a downloaded copy until you clear its quarantine flag. In Terminal, from this
+  folder:
+
+    xattr -d com.apple.quarantine gollum
+    sudo mkdir -p /usr/local/bin
+    sudo mv gollum /usr/local/bin/
+
+  "No such xattr" just means there was nothing to clear.
+
+Use
+    gollum               start Claude Code with history on top
+    gollum copilot       the same for Copilot CLI
+    gollum browse        browse and search every archived session
+    gollum --help        everything else
+
+  F2 switches between history and agent, F4 hides the history, and Ctrl-C twice
+  exits.
+
+Your data
+  GoLLuM makes no network requests of its own. It archives full transcripts,
+  INCLUDING ANY SECRETS THAT APPEARED IN A SESSION, in ~/.local/share/gollum/.
+  Only your user can read them, but they are not encrypted. Delete that folder
+  to forget the history. To turn archiving off, put {"archive": false} in
+  ~/.config/gollum/config.json.
