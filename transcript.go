@@ -46,19 +46,24 @@ func (it *item) changes() (added, removed int) {
 	return added, removed
 }
 
-// contains reports whether a tool call mentions s, which must be lower case.
-func (it *item) contains(s string) bool {
-	for _, part := range []string{it.desc, it.text, it.result} {
-		if strings.Contains(strings.ToLower(part), s) {
-			return true
-		}
-	}
+// mentions reports whether a tool call contains at least need of the words, which
+// must be lower case.
+func (it *item) mentions(words []string, need int) bool {
+	parts := []string{it.desc, it.text, it.result}
 	for _, l := range it.diff {
-		if strings.Contains(strings.ToLower(l.text), s) {
-			return true
+		parts = append(parts, l.text)
+	}
+	return hasWords(strings.Join(parts, "\n"), words, need)
+}
+
+func hasWords(s string, words []string, need int) bool {
+	s = strings.ToLower(s)
+	for _, w := range words {
+		if strings.Contains(s, w) {
+			need--
 		}
 	}
-	return false
+	return need <= 0
 }
 
 type diffLine struct {

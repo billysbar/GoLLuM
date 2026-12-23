@@ -4,9 +4,14 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
+	"unicode"
 
+	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -16,15 +21,40 @@ type syncDone struct {
 	err   error
 }
 
-// browser lists every archived session, or prompts matching a search, and
-// opens them in a session view.
+const (
+	previewFrom  = 90 // narrower windows show only the list
+	previewAfter = 100 * time.Millisecond
+	maxPreviews  = 5 // transcripts kept, as some are large
+)
+
+// entryKey tells a preview what it is for.
+type entryKey struct {
+	session int64
+	turn    int
+	query   string // decides what a search result is scrolled to
+}
+
+type previewDue struct{ key entryKey }
+
+type previewLoaded struct {
+	session int64
+	gen     int
+	tr      transcript
+	err     error
+}
+
+// browser lists archived sessions, or prompts matching a search, beside a preview
+// of the chosen one, and opens them in a session view.
 type browser struct {
 	st      *store
 	agent   *agent
 	ctx     context.Context
 	style   string
 	w, h    int
+	folder  scope
+	all     bool // every folder, not only the current one
 	rows    []entry
+	list    []listLine // turn is an index into rows
 	sel     int
 	top     int
 	query   string
@@ -34,7 +64,16 @@ type browser struct {
 	total   atomic.Int64
 	note    string
 	open    *model
+	reading int64      // session shown in open
 	resume  *resumable // session to continue once the browser has closed
+
+	wanted entryKey // preview asked for last
+	shown  entryKey // preview in pv
+	pv     viewport.Model
+	r      renderer
+	loaded map[int64]transcript
+	recent []int64 // keys of loaded, oldest first
+	gen    int     // raised when the archive changes under loaded
 }
 
 // resumable is a session its agent can still continue.
@@ -65,7 +104,10 @@ func browse(a *agent) (*resumable, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	b := &browser{st: st, agent: a, ctx: ctx, style: terminalStyle(), syncing: true}
-	b.reload()
+	if dir, err := os.Getwd(); err == nil {
+		b.folder = folderScope(dir)
+	}
+	b.start()
 	err = runProgram(b)
 	return b.resume, err
 }
@@ -80,86 +122,299 @@ func (b *browser) Init() tea.Cmd {
 	})
 }
 
+// start shows the current folder's sessions, or all of them if it has none.
+func (b *browser) start() {
+	if b.all = len(b.folder.exact) == 0; !b.all {
+		b.reload()
+		b.all = len(b.rows) == 0
+	}
+	b.reload()
+}
+
+func (b *browser) scope() scope {
+	if b.all {
+		return scope{}
+	}
+	return b.folder
+}
+
+// reload lists sessions or matches again, keeping the same one chosen if it is
+// still there.
 func (b *browser) reload() {
+	was := b.key()
 	var err error
 	if strings.TrimSpace(b.query) == "" {
-		b.rows, err = b.st.sessions()
+		b.rows, err = b.st.sessions(b.scope())
 	} else {
-		b.rows, err = b.st.search(b.query)
+		b.rows, err = b.st.search(b.query, b.scope())
 	}
 	b.note = ""
 	if err != nil {
 		b.note = "Error: " + oneLine(err.Error())
 	}
 	b.sel = max(min(b.sel, len(b.rows)-1), 0)
+	b.list = b.list[:0]
+	var day time.Time
+	for i, e := range b.rows {
+		if e.session == was.session && e.turn == was.turn {
+			b.sel = i
+		}
+		if !sameDay(e.at, day) {
+			b.list, day = append(b.list, listLine{turn: -1 - i}), e.at
+		}
+		b.list = append(b.list, listLine{i, true}, listLine{i, false})
+	}
 }
 
-const rowHeight = 3
+// find changes what is searched for and goes to the newest result.
+func (b *browser) find(query string) {
+	b.query, b.rows, b.sel, b.top = query, nil, 0, 0
+	b.reload()
+}
 
-func (b *browser) visible() int { return max((b.h-2)/rowHeight, 1) }
+// key identifies the chosen entry; it is zero if there is none.
+func (b *browser) key() entryKey {
+	if b.sel >= len(b.rows) {
+		return entryKey{}
+	}
+	return entryKey{b.rows[b.sel].session, b.rows[b.sel].turn, b.query}
+}
+
+func (b *browser) lines() int { return max(b.h-2, 1) }
+
+func (b *browser) visible() int { return max(b.lines()/2, 1) }
 
 func (b *browser) move(by int) { b.sel = max(min(b.sel+by, len(b.rows)-1), 0) }
 
+func (b *browser) listW() int {
+	if b.w < previewFrom {
+		return b.w
+	}
+	return min(b.w*2/5, 70)
+}
+
+// preview shows the chosen entry beside the list. Reading a session can be slow,
+// so that waits until the choice has settled and happens in the background.
+func (b *browser) preview() tea.Cmd {
+	key := b.key()
+	if b.open != nil || b.listW() == b.w || key == b.wanted {
+		return nil
+	}
+	b.wanted = key
+	if key.session == 0 || b.show() {
+		return nil
+	}
+	return tea.Tick(previewAfter, func(time.Time) tea.Msg { return previewDue{key} })
+}
+
+func (b *browser) loadPreview(key entryKey) tea.Cmd {
+	if key != b.wanted {
+		return nil // moved on
+	}
+	if b.show() {
+		return nil
+	}
+	st, gen := b.st, b.gen
+	return func() tea.Msg {
+		tr, err := st.load(key.session)
+		return previewLoaded{key.session, gen, tr, err}
+	}
+}
+
+func (b *browser) keep(msg previewLoaded) {
+	if msg.gen != b.gen {
+		return // the archive has changed since; it is being read again
+	}
+	if msg.err != nil {
+		b.note = "Error: " + oneLine(msg.err.Error())
+		return
+	}
+	if b.loaded == nil {
+		b.loaded = map[int64]transcript{}
+	}
+	if _, ok := b.loaded[msg.session]; !ok {
+		b.recent = append(b.recent, msg.session)
+	}
+	b.loaded[msg.session] = msg.tr
+	if len(b.recent) > maxPreviews {
+		delete(b.loaded, b.recent[0])
+		b.recent = b.recent[1:]
+	}
+	if msg.session == b.wanted.session {
+		b.show()
+	}
+}
+
+// show fills the preview, if its session has been read.
+func (b *browser) show() bool {
+	tr, ok := b.loaded[b.wanted.session]
+	if !ok || b.wanted != b.key() {
+		return false
+	}
+	w, h := max(b.w-b.listW()-2, 10), b.lines()
+	if e := b.rows[b.sel]; e.turn >= 0 {
+		m := b.view(tr, e)
+		m.fit(w, h)
+		m.goTo(searchWords(b.query))
+		b.pv = m.out
+	} else {
+		b.r.style = b.style
+		if err := b.r.resize(w); err != nil {
+			b.note = "Error: " + oneLine(err.Error())
+			return true
+		}
+		b.pv = viewport.New(w, h)
+		b.pv.SetContent(strings.Join(b.overview(&tr, e), "\n"))
+	}
+	b.shown = b.wanted
+	return true
+}
+
+// overview is a session at a glance: its latest prompts and how it ended.
+func (b *browser) overview(tr *transcript, e entry) []string {
+	w := b.r.width
+	where := e.project
+	if where == "" {
+		where = "folder not recorded"
+	}
+	p := page{}
+	p.add(dim.Render(ansiCut(where+" · "+plural(e.prompts, "prompt"), w)))
+	p.gap()
+	clock, n := "15:04", len(tr.turns)
+	if n > 0 && !sameDay(tr.turns[0].at, tr.turns[n-1].at) {
+		clock = "_2 Jan 15:04"
+	}
+	from := max(n-max(b.lines()/2-2, 3), 0)
+	if from > 0 {
+		p.add(dim.Render("… " + plural(from, "earlier prompt")))
+	}
+	for i := from; i < n; i++ {
+		at := strings.Repeat(" ", len(clock))
+		if t := tr.turns[i].at; !t.IsZero() {
+			at = t.Local().Format(clock)
+		}
+		p.add(dim.Render(at) + "  " + ansiCut(oneLine(tr.turns[i].prompt), max(w-len(clock)-2, 0)))
+	}
+	for i := n - 1; i >= 0; i-- {
+		if reply := closing(&tr.turns[i]); len(reply) > 0 {
+			p.gap()
+			p.add(rule("Last reply", w))
+			for _, s := range reply {
+				p.gap()
+				p.add(b.r.markdown(s))
+			}
+			break
+		}
+	}
+	return p.lines
+}
+
+// closing is the prose at the end of a reply, or all of it if nothing marks the end.
+func closing(t *turn) []string {
+	var out []string
+	for i := max(answerAt(t), 0); i < len(t.items); i++ {
+		if t.items[i].kind == itemText {
+			out = append(out, t.items[i].text)
+		}
+	}
+	return out
+}
+
+// searchWords splits a search as the archive does, near enough to find the
+// matches on screen.
+func searchWords(query string) []string {
+	var out []string
+	for _, w := range strings.Fields(strings.ToLower(query)) {
+		if w = strings.TrimFunc(w, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }); w != "" {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
 func (b *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	cmd := b.update(msg)
+	return b, tea.Batch(cmd, b.preview())
+}
+
+func (b *browser) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tick:
 		if b.open != nil {
 			b.open.refresh()
 		}
-		return b, nextTick()
+		return nextTick()
 	case syncDone:
 		b.syncing = false
 		b.reload()
+		if msg.stats.updated > 0 { // what has been read may be out of date
+			b.gen++
+			b.loaded, b.recent, b.wanted = nil, nil, entryKey{}
+		}
 		if msg.err != nil {
 			b.note = "Some sessions were not archived: " + oneLine(msg.err.Error())
 		}
-		return b, nil
+		return nil
+	case previewDue:
+		return b.loadPreview(msg.key)
+	case previewLoaded:
+		b.keep(msg)
+		return nil
 	case tea.WindowSizeMsg:
 		b.w, b.h = msg.Width, msg.Height
+		b.wanted = entryKey{} // lay the preview out again
 	case tea.KeyMsg:
 		if b.open != nil && !b.open.typing {
 			switch msg.String() {
 			case "q", "ctrl+c":
-				return b, tea.Quit
+				return tea.Quit
 			case "o":
-				return b, b.resumeSession()
+				return b.resumeSession()
 			case "backspace":
 				b.open = nil
-				return b, nil
+				return nil
 			case "esc":
 				if b.open.filter == "" && !b.open.r.picked {
 					b.open = nil
-					return b, nil
+					return nil
 				}
 			}
 		}
 	}
 	if b.open != nil {
 		_, cmd := b.open.Update(msg)
-		return b, cmd
+		return cmd
 	}
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		return b, b.key(msg)
+		return b.press(msg)
 	case tea.MouseMsg:
+		left := msg.X < b.listW()
 		switch {
+		case msg.Button == tea.MouseButtonWheelUp && !left:
+			b.pv.ScrollUp(3)
+		case msg.Button == tea.MouseButtonWheelDown && !left:
+			b.pv.ScrollDown(3)
 		case msg.Button == tea.MouseButtonWheelUp:
 			b.move(-1)
 		case msg.Button == tea.MouseButtonWheelDown:
 			b.move(1)
-		case msg.Button == tea.MouseButtonLeft && msg.Action == tea.MouseActionPress:
-			if i := b.top + (msg.Y-1)/rowHeight; msg.Y >= 1 && msg.Y < b.h-1 && i < len(b.rows) {
-				if i == b.sel {
-					b.enter()
-				}
+		case left && msg.Button == tea.MouseButtonLeft && msg.Action == tea.MouseActionPress:
+			l := b.top + msg.Y - 1
+			if msg.Y < 1 || msg.Y >= b.h-1 || l >= len(b.list) || b.list[l].turn < 0 {
+				return nil
+			}
+			if i := b.list[l].turn; i == b.sel {
+				b.enter()
+			} else {
 				b.sel = i
 			}
 		}
 	}
-	return b, nil
+	return nil
 }
 
-func (b *browser) key(msg tea.KeyMsg) tea.Cmd {
+func (b *browser) press(msg tea.KeyMsg) tea.Cmd {
 	if !b.syncing {
 		b.note = ""
 	}
@@ -181,8 +436,7 @@ func (b *browser) key(msg tea.KeyMsg) tea.Cmd {
 	case tea.KeyEsc:
 		b.typing = false
 		if b.query != "" {
-			b.query, b.sel = "", 0
-			b.reload()
+			b.find("")
 		}
 		return nil
 	case tea.KeyEnter:
@@ -195,8 +449,7 @@ func (b *browser) key(msg tea.KeyMsg) tea.Cmd {
 	}
 	if b.typing {
 		if s, ok := editLine(b.query, msg); ok && s != b.query {
-			b.query, b.sel = s, 0
-			b.reload()
+			b.find(s)
 		}
 		return nil
 	}
@@ -207,6 +460,15 @@ func (b *browser) key(msg tea.KeyMsg) tea.Cmd {
 		b.typing = true
 	case "o":
 		return b.resumeSession()
+	case "a":
+		if len(b.folder.exact) > 0 {
+			b.all = !b.all
+			b.reload()
+		}
+	case " ":
+		b.pv.HalfPageDown()
+	case "b":
+		b.pv.HalfPageUp()
 	case "k":
 		b.move(-1)
 	case "j":
@@ -222,10 +484,14 @@ func (b *browser) key(msg tea.KeyMsg) tea.Cmd {
 // resumeSession closes the browser to continue the chosen session, or says why
 // that is not possible.
 func (b *browser) resumeSession() tea.Cmd {
-	if b.sel >= len(b.rows) {
+	id := b.reading
+	if b.open == nil {
+		id = b.key().session
+	}
+	if id == 0 {
 		return nil
 	}
-	r, err := b.st.resumable(b.rows[b.sel].session)
+	r, err := b.st.resumable(id)
 	if err != nil {
 		if why := "cannot resume: " + oneLine(err.Error()); b.open != nil {
 			b.open.say(why)
@@ -243,20 +509,90 @@ func (b *browser) enter() {
 		return
 	}
 	e := b.rows[b.sel]
-	tr, err := b.st.load(e.session)
-	if err != nil {
-		b.note = "Error: " + oneLine(err.Error())
-		return
+	tr, ok := b.loaded[e.session]
+	if !ok {
+		var err error
+		if tr, err = b.st.load(e.session); err != nil {
+			b.note = "Error: " + oneLine(err.Error())
+			return
+		}
 	}
-	m := newModel(tr, b.style)
+	m := b.view(tr, e)
 	m.quitHint = "esc back · o resume session"
+	m.resize(b.w, b.h)
+	if e.turn >= 0 {
+		m.goTo(searchWords(b.query))
+	}
+	b.open, b.reading = m, e.session
+}
+
+// view is a session view at an entry's prompt, or at the last one.
+func (b *browser) view(tr transcript, e entry) *model {
+	m := newModel(tr, b.style)
 	m.sel = max(len(tr.turns)-1, 0)
 	if e.turn >= 0 {
 		m.sel = min(e.turn, m.sel)
 	}
 	m.follow = false
-	m.resize(b.w, b.h)
-	b.open = m
+	return m
+}
+
+func (b *browser) listLines(w int) []string {
+	var out []string
+	for l := b.top; l < len(b.list) && len(out) < b.lines(); l++ {
+		at := b.list[l]
+		if at.turn < 0 {
+			out = append(out, dim.Render("── "+dayHeading(b.rows[-1-at.turn].at, time.Now())+" ──"))
+			continue
+		}
+		e := b.rows[at.turn]
+		bar, text := "  ", lipgloss.NewStyle()
+		if at.turn == b.sel {
+			bar, text = title.Render("▌")+" ", bold
+		}
+		if at.first {
+			name := oneLine(e.title)
+			if name == "" {
+				name = "(untitled)"
+			}
+			out = append(out, bar+text.Render(ansiCut(name, w-3)))
+			continue
+		}
+		var info string
+		if e.turn >= 0 {
+			info = highlight(nearMatch(oneLine(e.snippet), w/3))
+		} else {
+			info = e.at.Local().Format("15:04") + " · " + plural(e.prompts, "prompt")
+			if e.project != "" && (b.all || !slices.Contains(b.folder.exact, e.project)) {
+				info += " · " + filepath.Base(e.project)
+			}
+			info = dim.Render(info)
+		}
+		out = append(out, bar+"  "+ansiCut(info, w-5))
+	}
+	return out
+}
+
+func (b *browser) heading() string {
+	where := "this folder"
+	if b.all {
+		where = "all folders"
+	}
+	name := fmt.Sprintf("%s · %s (%d)", b.agent.name, where, len(b.rows))
+	if b.query != "" || b.typing {
+		count := fmt.Sprint(len(b.rows))
+		if len(b.rows) == maxHits {
+			count = fmt.Sprintf("newest %d", maxHits)
+		}
+		name = fmt.Sprintf("Search %s (%s)  /%s", where, count, b.query)
+		if b.typing {
+			name += "▏"
+		}
+	}
+	if b.syncing {
+		name += fmt.Sprintf("  archiving %d/%d", b.done.Load(), b.total.Load())
+	}
+	return name
 }
 
 func (b *browser) View() string {
@@ -266,52 +602,79 @@ func (b *browser) View() string {
 	if b.w < 30 || b.h < 5 {
 		return ansiCut("GoLLuM: window too small", b.w)
 	}
-	if b.sel < b.top {
-		b.top = b.sel
-	} else if b.sel >= b.top+b.visible() {
-		b.top = b.sel - b.visible() + 1
+	b.top = keepVisible(b.list, b.sel, b.top, b.lines())
+	lw := b.listW()
+	lines := b.listLines(lw - 2)
+	other := "a all folders"
+	if b.all {
+		other = "a this folder"
 	}
-	var lines []string
-	for i := b.top; i < len(b.rows) && i < b.top+b.visible(); i++ {
-		e := b.rows[i]
-		bar, text := "  ", lipgloss.NewStyle()
-		if i == b.sel {
-			bar, text = title.Render("▌")+" ", bold
-		}
-		info := e.at.Local().Format("2 Jan 2006 15:04") + " · " + e.project
-		third := ""
-		if e.turn < 0 {
-			info += " · " + plural(e.prompts, "prompt")
-		} else {
-			third = "  " + highlight(oneLine(e.snippet))
-		}
-		lines = append(lines, bar+text.Render(ansiCut(oneLine(e.title), b.w-6)), bar+dim.Render(info), third)
-	}
-	name := fmt.Sprintf("%s sessions (%d)", b.agent.name, len(b.rows))
-	if b.query != "" || b.typing {
-		count := fmt.Sprint(len(b.rows))
-		if len(b.rows) == maxHits {
-			count = fmt.Sprintf("newest %d", maxHits)
-		}
-		name = fmt.Sprintf("Search %s (%s)  /%s", b.agent.name, count, b.query)
-		if b.typing {
-			name += "▏"
-		}
-	}
-	if b.syncing {
-		name += fmt.Sprintf("  archiving %d/%d", b.done.Load(), b.total.Load())
-	}
-	if b.note != "" {
-		name = b.note
+	if len(b.folder.exact) == 0 {
+		other = ""
 	}
 	if len(b.rows) == 0 && !b.syncing {
 		lines = []string{dim.Render("  Nothing found.")}
+		if !b.all {
+			lines = []string{dim.Render("  Nothing in this folder."), dim.Render("  Press a to look in all of them.")}
+			if b.typing {
+				lines[1] = dim.Render("  Press enter, then a, to look in all.")
+			}
+		}
 	}
-	hint := "↑↓ choose · enter read · o resume session · / search everything · q quit"
+	hint, more := "enter open · o resume · / search · q quit", "space/b scroll"
+	if other != "" {
+		more = other + " · " + more
+	}
 	if b.typing {
-		hint = "type to search · enter keep · esc clear"
+		hint, more = "type to search · enter keep · esc clear", ""
 	}
-	return box(name, hint, lines, b.w, b.h, true)
+	if lw == b.w {
+		if other != "" && !b.typing {
+			hint = strings.Replace(hint, " · q", " · "+other+" · q", 1)
+		}
+		if b.note != "" {
+			hint = bad.Render(b.note)
+		}
+		return box(b.heading(), hint, lines, b.w, b.h, true)
+	}
+	if b.note != "" {
+		more = bad.Render(b.note)
+	}
+	name, body := "Preview", []string(nil)
+	if key := b.key(); key.session != 0 {
+		if s := oneLine(b.rows[b.sel].title); s != "" {
+			name = s
+		}
+		if key == b.shown {
+			body = strings.Split(b.pv.View(), "\n")
+		} else {
+			body = []string{dim.Render("Loading…")}
+		}
+	}
+	return lipgloss.JoinHorizontal(lipgloss.Top,
+		box(b.heading(), hint, lines, lw, b.h, true),
+		box(name, more, body, b.w-lw, b.h, false))
+}
+
+func dayHeading(t, now time.Time) string {
+	switch {
+	case sameDay(t, now):
+		return "Today"
+	case sameDay(t, now.AddDate(0, 0, -1)):
+		return "Yesterday"
+	}
+	return dayName(t)
+}
+
+// nearMatch shortens what comes before a snippet's first match to n characters, so
+// that a narrow list does not cut the match off.
+func nearMatch(s string, n int) string {
+	before, rest, ok := strings.Cut(s, "\x02")
+	r := []rune(before)
+	if !ok || len(r) <= n {
+		return s
+	}
+	return "…" + string(r[len(r)-n:]) + "\x02" + rest
 }
 
 func highlight(s string) string {

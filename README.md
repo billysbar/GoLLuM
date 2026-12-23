@@ -83,14 +83,21 @@ is still working.
 Dimmed italic text in the output is Claude Code's own summary, shown where it
 did not save the full text. `y` leaves it out.
 
-These work in the `gollum browse` list:
+`gollum browse` lists sessions beside a preview of the chosen one: its latest
+prompts and last reply, or for a search, the match. It starts with the current
+folder and those below it, or with every folder if there is nothing there. In a
+window under 90 columns wide there is no preview.
+
+These work in the list:
 
 | Key | |
 |---|---|
 | `↑` `↓`, `PgUp` `PgDn` | Choose a session |
 | `Enter`, or click the chosen one | Read it, with the history pane's keys |
+| `a` | Switch between this folder and all folders |
+| `Space` `b`, or the wheel over it | Scroll the preview |
 | `o` | Resume it live in its original folder; also works while reading it |
-| `/` | Search the prompts and output of every session |
+| `/` | Search prompts and output, in this folder or all of them |
 | `Esc` | Clear the search, or go back to the list from a session |
 | `q` | Quit |
 
@@ -99,7 +106,7 @@ session cannot be resumed once the agent has deleted its own copy or the folder
 is gone, but it can still be read.
 
 A search finds prompts where every word appears in the prompt or its output, and
-lists the newest 200.
+lists the newest 200. Opening one goes to the match.
 
 ## Configure
 

@@ -286,8 +286,49 @@ type entry struct {
 	snippet string // matches are wrapped in \x02 and \x03
 }
 
-func (s *store) sessions() ([]entry, error) {
-	rows, err := s.db.Query("SELECT id, title, project, updated, prompts FROM sessions WHERE prompts > 0 ORDER BY updated DESC")
+// scope limits results to sessions from one folder and those below it. Empty
+// means every session.
+type scope struct{ exact, below []string }
+
+// folderScope covers dir under each of its names, as agents may record it with
+// symlinks resolved or not.
+func folderScope(dir string) scope {
+	var sc scope
+	add := func(d string) {
+		under := strings.TrimSuffix(d, "/") + "/"
+		sc.exact = append(sc.exact, tilde(d))
+		sc.below = append(sc.below, tilde(under))
+		// Projects are stored with ~ for home, which hides the folders above it.
+		if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(home, under) {
+			sc.below = append(sc.below, "~/")
+		}
+	}
+	add(dir)
+	if real, err := filepath.EvalSymlinks(dir); err == nil && real != dir {
+		add(real)
+	}
+	return sc
+}
+
+// where is an SQL condition on sessions, with its arguments.
+func (sc scope) where() (string, []any) {
+	if len(sc.exact) == 0 {
+		return "1", nil
+	}
+	var parts []string
+	var args []any
+	for _, p := range sc.exact {
+		parts, args = append(parts, "project = ?"), append(args, p)
+	}
+	for _, p := range sc.below {
+		parts, args = append(parts, "substr(project, 1, length(?)) = ?"), append(args, p, p)
+	}
+	return "(" + strings.Join(parts, " OR ") + ")", args
+}
+
+func (s *store) sessions(in scope) ([]entry, error) {
+	cond, args := in.where()
+	rows, err := s.db.Query("SELECT id, title, project, updated, prompts FROM sessions WHERE prompts > 0 AND "+cond+" ORDER BY updated DESC", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -308,16 +349,20 @@ func (s *store) sessions() ([]entry, error) {
 const maxHits = 200
 
 // search finds prompts containing every word, newest first.
-func (s *store) search(query string) ([]entry, error) {
+func (s *store) search(query string, in scope) ([]entry, error) {
 	match := ftsQuery(query)
 	if match == "" {
 		return nil, nil
 	}
+	cond, inArgs := in.where()
+	args := append([]any{turnsPerRowID, match, turnsPerRowID}, inArgs...)
 	rows, err := s.db.Query(`
 SELECT s.id, h.rowid % ?, h.prompt, s.project, h.at, h.snip
 FROM (SELECT rowid, prompt, at, snippet(turns, -1, char(2), char(3), '…', 24) AS snip
-      FROM turns WHERE turns MATCH ? ORDER BY at DESC LIMIT ?) h
-JOIN sessions s ON s.id = h.rowid / ? ORDER BY h.at DESC`, turnsPerRowID, match, maxHits, turnsPerRowID)
+      FROM turns WHERE turns MATCH ?
+      AND rowid / ? IN (SELECT id FROM sessions WHERE `+cond+`)
+      ORDER BY at DESC LIMIT ?) h
+JOIN sessions s ON s.id = h.rowid / ? ORDER BY h.at DESC`, append(args, maxHits, turnsPerRowID)...)
 	if err != nil {
 		return nil, err
 	}

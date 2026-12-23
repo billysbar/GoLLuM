@@ -156,7 +156,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *model) resize(w, h int) {
 	m.w, m.h = w, h
-	m.out.Width, m.out.Height = max(m.w-m.listW()-4, 10), m.rows()
+	m.fit(max(m.w-m.listW()-4, 10), m.rows())
+}
+
+// fit lays the output out for a space of w by h.
+func (m *model) fit(w, h int) {
+	m.out.Width, m.out.Height = w, h
 	if err := m.r.resize(m.out.Width); err != nil {
 		m.err = err
 		return
@@ -421,38 +426,52 @@ func (m *model) setFilter(s string) {
 	m.toMatch()
 }
 
-// toMatch scrolls to the first line containing the filter text, opening the tool
-// call it is in if it is nowhere else.
+// toMatch scrolls to the first line containing the filter text.
 func (m *model) toMatch() {
+	if m.filter == "" {
+		m.goTo(nil)
+	} else {
+		m.goTo([]string{strings.ToLower(m.filter)})
+	}
+}
+
+// goTo scrolls to the first line with all of the words, or failing that any of
+// them. A tool call is opened if they are nowhere else.
+func (m *model) goTo(words []string) {
 	if len(m.r.peek) > 0 { // opened for the last match
 		m.r.peek = nil
 		m.render(false)
 	}
 	m.out.GotoTop()
-	if m.filter == "" || len(m.match) == 0 || m.sel >= len(m.tr.turns) || m.scrollTo(m.filter) {
+	if len(words) == 0 || len(m.match) == 0 || m.sel >= len(m.tr.turns) {
 		return
 	}
 	t := &m.tr.turns[m.sel]
-	for i := range t.items {
-		if t.items[i].kind != itemTool || !t.items[i].contains(strings.ToLower(m.filter)) {
-			continue
+	for _, need := range []int{len(words), 1} {
+		if m.scrollTo(words, need) {
+			return
 		}
-		m.r.reveal(m.sel, t, i)
-		m.render(false)
-		if !m.scrollTo(m.filter) { // split by wrapping, or cut off
-			for l, k := range m.page.folds {
-				if k == (foldKey{turn: m.sel, item: i}) {
-					m.out.SetYOffset(max(l-2, 0))
+		for i := range t.items {
+			if t.items[i].kind != itemTool || !t.items[i].mentions(words, need) {
+				continue
+			}
+			m.r.reveal(m.sel, t, i)
+			m.render(false)
+			if !m.scrollTo(words, need) { // split by wrapping, or cut off
+				for l, k := range m.page.folds {
+					if k == (foldKey{turn: m.sel, item: i}) {
+						m.out.SetYOffset(max(l-2, 0))
+					}
 				}
 			}
+			return
 		}
-		return
 	}
 }
 
-func (m *model) scrollTo(s string) bool {
+func (m *model) scrollTo(words []string, need int) bool {
 	for i, l := range m.page.lines {
-		if strings.Contains(strings.ToLower(ansi.Strip(l)), strings.ToLower(s)) {
+		if hasWords(ansi.Strip(l), words, need) {
 			m.out.SetYOffset(max(i-2, 0))
 			return true
 		}
@@ -678,17 +697,22 @@ func (m *model) rebuild() {
 		m.match = append(m.match, i)
 		m.list = append(m.list, listLine{i, true}, listLine{i, false})
 	}
-	for l, e := range m.list {
-		if e.turn == m.sel && e.first {
-			if l < m.top || l == 1 {
-				m.top = max(l-1, 0)
+	m.top = keepVisible(m.list, m.sel, m.top, m.rows())
+}
+
+// keepVisible returns the first line to show so that the chosen entry is on screen.
+func keepVisible(list []listLine, sel, top, rows int) int {
+	for l, e := range list {
+		if e.turn == sel && e.first {
+			if l < top || l == 1 {
+				top = max(l-1, 0)
 			}
-			if l+2 > m.top+m.rows() {
-				m.top = l + 2 - m.rows()
+			if l+2 > top+rows {
+				top = l + 2 - rows
 			}
 		}
 	}
-	m.top = max(min(m.top, len(m.list)-m.rows()), 0)
+	return max(min(top, len(list)-rows), 0)
 }
 
 func (m *model) render(toBottom bool) {

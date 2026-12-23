@@ -38,7 +38,7 @@ func TestArchive(t *testing.T) {
 	sync(1)
 
 	for q, want := range map[string]int{"parser foo-bar": 1, "pars": 1, `"AND ( * :`: 0, "next": 1, "  ": 0, "nothere": 0} {
-		got, err := st.search(q)
+		got, err := st.search(q, scope{})
 		if err != nil || len(got) != want {
 			t.Errorf("search(%q) = %d hits, %v; want %d", q, len(got), err, want)
 		}
@@ -55,7 +55,7 @@ func TestArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	sync(0)
-	all, err := st.sessions()
+	all, err := st.sessions(scope{})
 	if err != nil || len(all) != 1 || all[0].prompts != 2 || all[0].project != "/w" || all[0].title != "fix the parser" {
 		t.Fatalf("sessions = %+v, %v", all, err)
 	}

@@ -65,7 +65,7 @@ Show
 Type "gollum browse"
 Sleep 400ms
 Enter
-Wait+Screen@15s /sessions \(4\)/
+Wait+Screen@15s /all folders \(4\)/
 Sleep 1500ms
 Type "/"
 Sleep 400ms
