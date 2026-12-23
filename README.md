@@ -19,6 +19,10 @@ GitHub Copilot CLI session, and keeps a permanent, searchable archive of both.
 The agent itself is untouched, so approvals, slash commands, diffs and updates
 all work as normal. GoLLuM only reads its session files.
 
+Running an earlier prompt again, then searching the archive:
+
+![A prompt is picked in the history and run again in the live session, then a search in gollum browse finds and opens an old one](docs/demo.gif)
+
 ## Install
 
 Needs Go 1.27+, [tmux](https://github.com/tmux/tmux) 3.5+ and at least one of
@@ -146,6 +150,9 @@ are found through `CLAUDE_CONFIG_DIR` and `COPILOT_HOME` if those are set.
 ```sh
 go vet ./... && go test -race ./...
 ```
+
+`./docs/demo.sh` records the GIF above again, using
+[VHS](https://github.com/charmbracelet/vhs) and a short real Claude Code session.
 
 ## Share a binary
 
