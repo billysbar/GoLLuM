@@ -71,11 +71,12 @@ func TestRunAgain(t *testing.T) {
 		keys []tea.KeyType
 		runs bool
 	}{
-		{[]tea.KeyType{tea.KeyRight, tea.KeyEnter}, false},
-		{[]tea.KeyType{tea.KeyEnter}, true}, // opens on Yes again after No
-		{[]tea.KeyType{tea.KeyRight, tea.KeyLeft, tea.KeyEnter}, true},
-		{[]tea.KeyType{tea.KeyTab, tea.KeyEnter}, false},
-		{[]tea.KeyType{tea.KeyRight, tea.KeyRunes}, true}, // y, whatever is highlighted
+		{[]tea.KeyType{tea.KeyEnter}, false},
+		{[]tea.KeyType{tea.KeyLeft, tea.KeyEnter}, true},
+		{[]tea.KeyType{tea.KeyEnter}, false}, // opens on No again after Yes
+		{[]tea.KeyType{tea.KeyLeft, tea.KeyRight, tea.KeyEnter}, false},
+		{[]tea.KeyType{tea.KeyTab, tea.KeyEnter}, true},
+		{[]tea.KeyType{tea.KeyRunes}, true}, // y, whatever is highlighted
 	} {
 		sent = nil
 		double()
@@ -94,10 +95,17 @@ func TestRunAgain(t *testing.T) {
 	}
 
 	sent = nil
+	double()
+	click(5, row-2) // the prompt above
+	if m.ask != "" || m.sel != 0 || len(sent) != 0 {
+		t.Fatalf("clicking a prompt should close the question and choose it: ask %q sel %d sent %q", m.ask, m.sel, sent)
+	}
+	now = now.Add(time.Second)
+
 	last := &m.tr.turns[len(m.tr.turns)-1]
 	double()
 	last.done, last.last = false, time.Now() // starts working while the question is open
-	if cmd := m.key(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil || len(sent) != 0 {
+	if cmd := m.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")}); cmd != nil || len(sent) != 0 {
 		t.Fatal("must not type into a working agent")
 	}
 	double()

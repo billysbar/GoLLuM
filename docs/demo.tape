@@ -43,8 +43,6 @@ Up
 Sleep 1500ms
 Type "r"
 Sleep 1500ms
-Right
-Sleep 600ms
 Left
 Sleep 900ms
 Enter

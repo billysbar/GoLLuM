@@ -72,8 +72,9 @@ These work in the history pane:
 | `<` `>` | Change the list width |
 
 When asked whether to run a prompt again, choose Yes or No with `←` `→` and
-`Enter`, press `y` or `n`, or click. `Esc` cancels. A prompt cannot be run again
-while the agent is still working.
+`Enter`, press `y` or `n`, or click. No is chosen to begin with. `Esc`, or a click
+in the prompt list, also means No. A prompt cannot be run again while the agent
+is still working.
 
 Dimmed italic text in the output is Claude Code's own summary, shown where it
 did not save the full text. `y` leaves it out.

@@ -313,12 +313,16 @@ func editLine(s string, msg tea.KeyMsg) (string, bool) {
 func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 	left := msg.X < m.listW()
 	if m.ask != "" {
-		if msg.Button == tea.MouseButtonLeft && msg.Action == tea.MouseActionPress {
+		if msg.Button != tea.MouseButtonLeft || msg.Action != tea.MouseActionPress {
+			return nil
+		}
+		if !left {
 			if yes, hit := askClick(msg.X-m.listW()-1, msg.Y-1); hit {
 				return m.answerRerun(yes)
 			}
+			return nil
 		}
-		return nil
+		m.ask = "" // going back to the list means No; the click then counts there
 	}
 	switch {
 	case msg.Button == tea.MouseButtonWheelUp && left:

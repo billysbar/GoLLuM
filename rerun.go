@@ -20,7 +20,8 @@ const (
 
 type rerunDone struct{ err error }
 
-// askRerun opens the "run this prompt again?" question for the chosen prompt.
+// askRerun opens the "run this prompt again?" question for the chosen prompt. No
+// is highlighted, so that a stray Enter runs nothing.
 func (m *model) askRerun() {
 	if m.sel >= len(m.tr.turns) || len(m.match) == 0 {
 		return
@@ -29,7 +30,7 @@ func (m *model) askRerun() {
 		m.say(why)
 		return
 	}
-	m.ask, m.askNo = m.tr.turns[m.sel].prompt, false
+	m.ask, m.askNo = m.tr.turns[m.sel].prompt, true
 }
 
 func (m *model) cannotRerun() string {
