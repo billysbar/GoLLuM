@@ -78,6 +78,7 @@ type model struct {
 	lastCode  int // code block copied last, counting back from the newest
 	now       func() time.Time
 	quitHint  string
+	help      bool   // the keys are listed in place of the output
 	switchKey string // tmux key that moves focus here, when live
 }
 
@@ -170,6 +171,10 @@ func (m *model) fit(w, h int) {
 }
 
 func (m *model) key(msg tea.KeyMsg) tea.Cmd {
+	if m.help && msg.Type != tea.KeyCtrlC {
+		m.help = false
+		return nil
+	}
 	if m.ask != "" {
 		switch msg.String() {
 		case "left", "h":
@@ -213,6 +218,8 @@ func (m *model) key(msg tea.KeyMsg) tea.Cmd {
 		if m.state == "" { // the live viewer closes with the agent
 			return tea.Quit
 		}
+	case "?":
+		m.help = true
 	case "/":
 		m.typing, m.inOut = true, false
 	case "esc":
@@ -316,6 +323,10 @@ func editLine(s string, msg tea.KeyMsg) (string, bool) {
 }
 
 func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
+	if m.help {
+		m.help = msg.Action != tea.MouseActionPress
+		return nil
+	}
 	left := msg.X < m.listW()
 	if m.ask != "" {
 		if msg.Button != tea.MouseButtonLeft || msg.Action != tea.MouseActionPress {
@@ -801,9 +812,9 @@ func (m *model) View() string {
 			}
 		}
 		if m.inOut {
-			outHint = "y copy prompt + reply · c copy code block · ↑↓ scroll · tab pick · enter open · t steps · ← prompts"
+			outHint = "? keys · y copy prompt + reply · c copy code block · ↑↓ scroll · tab pick · enter open · t steps · ← prompts"
 		} else {
-			outHint = "y copy prompt + reply · c copy code block · → output · t steps · < > width"
+			outHint = "? keys · y copy prompt + reply · c copy code block · → output · t steps · < > width"
 		}
 		if m.quitHint != "" {
 			outHint = m.quitHint + " · " + outHint
@@ -817,9 +828,14 @@ func (m *model) View() string {
 		out, body = "Run again", m.askLines()
 		listHint, outHint = "", "←→ choose · enter select · y yes · esc or n no"
 	}
+	over := m.ask != "" || m.help
+	if m.help {
+		out, body = "Keys", keyLines(m.keys())
+		listHint, outHint = "", "any key to close"
+	}
 	return lipgloss.JoinHorizontal(lipgloss.Top,
-		box(name, listHint, m.listLines(lw-2), lw, m.h, m.focused && !m.inOut && m.ask == ""),
-		box(out, outHint, body, m.w-lw, m.h, m.focused && (m.inOut || m.ask != "")))
+		box(name, listHint, m.listLines(lw-2), lw, m.h, m.focused && !m.inOut && !over),
+		box(out, outHint, body, m.w-lw, m.h, m.focused && (m.inOut || over)))
 }
 
 func viewFile(path string) error {

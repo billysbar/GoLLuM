@@ -66,6 +66,7 @@ type browser struct {
 	open    *model
 	reading int64      // session shown in open
 	resume  *resumable // session to continue once the browser has closed
+	help    bool       // the keys are listed in place of everything else
 
 	wanted entryKey // preview asked for last
 	shown  entryKey // preview in pv
@@ -364,7 +365,7 @@ func (b *browser) update(msg tea.Msg) tea.Cmd {
 		b.w, b.h = msg.Width, msg.Height
 		b.wanted = entryKey{} // lay the preview out again
 	case tea.KeyMsg:
-		if b.open != nil && !b.open.typing {
+		if b.open != nil && !b.open.typing && !b.open.help {
 			switch msg.String() {
 			case "q", "ctrl+c":
 				return tea.Quit
@@ -389,6 +390,10 @@ func (b *browser) update(msg tea.Msg) tea.Cmd {
 	case tea.KeyMsg:
 		return b.press(msg)
 	case tea.MouseMsg:
+		if b.help {
+			b.help = msg.Action != tea.MouseActionPress
+			return nil
+		}
 		left := msg.X < b.listW()
 		switch {
 		case msg.Button == tea.MouseButtonWheelUp && !left:
@@ -415,6 +420,10 @@ func (b *browser) update(msg tea.Msg) tea.Cmd {
 }
 
 func (b *browser) press(msg tea.KeyMsg) tea.Cmd {
+	if b.help && msg.Type != tea.KeyCtrlC {
+		b.help = false
+		return nil
+	}
 	if !b.syncing {
 		b.note = ""
 	}
@@ -456,6 +465,8 @@ func (b *browser) press(msg tea.KeyMsg) tea.Cmd {
 	switch msg.String() {
 	case "q":
 		return tea.Quit
+	case "?":
+		b.help = true
 	case "/":
 		b.typing = true
 	case "o":
@@ -602,6 +613,9 @@ func (b *browser) View() string {
 	if b.w < 30 || b.h < 5 {
 		return ansiCut("GoLLuM: window too small", b.w)
 	}
+	if b.help {
+		return box("Keys", "any key to close", keyLines(browseKeys), b.w, b.h, true)
+	}
 	b.top = keepVisible(b.list, b.sel, b.top, b.lines())
 	lw := b.listW()
 	lines := b.listLines(lw - 2)
@@ -621,7 +635,7 @@ func (b *browser) View() string {
 			}
 		}
 	}
-	hint, more := "enter open · o resume · / search · q quit", "space/b scroll"
+	hint, more := "enter open · o resume · / search · ? keys · q quit", "space/b scroll"
 	if other != "" {
 		more = other + " · " + more
 	}

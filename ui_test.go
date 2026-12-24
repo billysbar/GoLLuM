@@ -260,3 +260,38 @@ func TestCopyIncludesPrompt(t *testing.T) {
 		}
 	}
 }
+
+func TestHelp(t *testing.T) {
+	m := testModel(t)
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 20})
+	press(m, "?")
+	if v := ansi.Strip(m.View()); !strings.Contains(v, "copy the prompt and its reply") {
+		t.Fatal(v)
+	}
+	checkFrame(t, m.View(), 100, 20)
+	was := m.sel
+	press(m, "up")
+	if m.help || m.sel != was {
+		t.Fatal("a key should only close the list")
+	}
+	press(m, "/", "?")
+	if m.help || m.filter != "?" {
+		t.Fatal("? should be typed into the filter")
+	}
+}
+
+func TestBrowseHelp(t *testing.T) {
+	b := testBrowser(t, session{"/w", "one", "r", time.Now()})
+	b.start()
+	b.Update(tea.WindowSizeMsg{Width: 100, Height: 20})
+	press(b, "?")
+	checkFrame(t, b.View(), 100, 20)
+	press(b, "q") // closes the list, not the browser
+	if b.help {
+		t.Fatal("still open")
+	}
+	press(b, "enter", "?", "esc")
+	if b.open == nil || b.open.help {
+		t.Fatal("esc should close the list and stay in the session")
+	}
+}

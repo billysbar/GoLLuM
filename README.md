@@ -70,6 +70,7 @@ These work in the history pane:
 | `y` | Copy the prompt, as a `>` quote, and its reply |
 | `c` | Copy only the last code block in the reply, without the text around it; repeat for earlier blocks |
 | `<` `>` | Change the list width |
+| `?` | List these keys |
 
 The output shows what the agent said. Its tool calls and diffs are folded into one
 **Steps** line, which counts them and any changed lines. A filter that matches
@@ -99,6 +100,7 @@ These work in the list:
 | `o` | Resume it live in its original folder; also works while reading it |
 | `/` | Search prompts and output, in this folder or all of them |
 | `Esc` | Clear the search, or go back to the list from a session |
+| `?` | List these keys |
 | `q` | Quit |
 
 To run an old prompt again, resume its session with `o`, then use `F2` and `r`. A
@@ -139,7 +141,8 @@ for you rather than by hand, put the `export` in a project's `.envrc` with
 [direnv](https://direnv.net), or in a terminal profile's start-up command, such
 as iTerm2's Profile → General → Send text at start. Not in `~/.zshrc`, which
 would set it in every window. The status bar shows each window's agent and the
-folder it was launched from.
+folder it was launched from. The terminal's title is the name the agent gives the
+session, then the folder.
 
 `XDG_CONFIG_HOME` and `XDG_DATA_HOME` move GoLLuM's own files. Agents' sessions
 are found through `CLAUDE_CONFIG_DIR` and `COPILOT_HOME` if those are set.

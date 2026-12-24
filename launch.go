@@ -20,7 +20,8 @@ import (
 // Each launch gets its own tmux server, so the user's tmux config and sessions
 // are untouched and the agent inherits the current shell's environment.
 // There is no prefix key: Ctrl-B belongs to the agent.
-// Pane 0 is the history and pane 1 is the agent.
+// Pane 0 is the history and pane 1 is the agent. The terminal's title is the one
+// the agent gives its pane, which is the host name until it does.
 func tmuxConf(a *agent, c config) string {
 	k := c.Keys
 	return fmt.Sprintf(`
@@ -45,6 +46,8 @@ set -g pane-active-border-style "fg=colour173"
 set -g status-style "bg=default,fg=colour245"
 set -g status-left "#[fg=colour173,bold] GoLLuM#[nobold] · %[6]s · #{=/-40/…:@dir}#{?window_zoomed_flag, (zoomed),} "
 set -g status-left-length 80
+set -g set-titles on
+set -g set-titles-string "#{P:#{?#{==:#{pane_index},1},#{?#{==:#{pane_title},#{host}},%[6]s,#{pane_title}} · #{b:pane_current_path},}}"
 set -g window-status-format ""
 set -g window-status-current-format ""
 set -g status-right "%[1]s switch · %[2]s zoom · %[3]s hide history · %[4]s/%[5]s resize "
