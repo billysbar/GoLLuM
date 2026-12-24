@@ -1,0 +1,262 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// liveWorld gives a test its own agents, archive folder and GoLLuM windows. The
+// tmux it installs knows only sockets with a "tty" file beside them.
+func liveWorld(t *testing.T, listing string) (dir string) {
+	t.Helper()
+	dir = t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":/bin:/usr/bin")
+	t.Setenv("TMPDIR", dir)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "data"))
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("HOME", dir)
+	t.Setenv("COPILOT_HOME", filepath.Join(dir, "copilot"))
+	script(t, "tmux", `cat "$(dirname "$2")/tty"`)
+	if listing != "" {
+		appendTo(t, filepath.Join(dir, "listing"), listing)
+		script(t, "claude", `echo asked >>"$HOME/asked"; cat "$HOME/listing"`)
+	}
+	return dir
+}
+
+func script(t *testing.T, name, body string) {
+	t.Helper()
+	path := filepath.Join(os.Getenv("HOME"), "bin", name)
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// copilotWindow adds a GoLLuM window showing a Copilot session.
+func copilotWindow(t *testing.T, dir, id, events string, alive bool) {
+	t.Helper()
+	path := filepath.Join(dir, "copilot", "session-state", id, "events.jsonl")
+	run := filepath.Join(dir, "gollum-"+id)
+	for _, d := range []string{filepath.Dir(path), run} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendTo(t, path, events)
+	state := filepath.Join(run, "session")
+	appendTo(t, state, path)
+	old := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(state, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if alive {
+		appendTo(t, filepath.Join(run, "tty"), "/dev/ttys9\n")
+	}
+}
+
+const (
+	copilotAsked = `{"type":"session.start","data":{"context":{"cwd":"/shop"}}}
+{"type":"user.message","timestamp":"2026-01-02T10:00:00Z","data":{"content":"publish it"}}
+{"type":"assistant.message","timestamp":"2026-01-02T10:00:01Z","data":{"content":"","toolRequests":[{}]}}
+{"type":"tool.execution_start","timestamp":"2026-01-02T10:00:02Z","data":{"toolCallId":"a","toolName":"bash","arguments":{"command":"npm publish"}}}
+{"type":"permission.requested","agentId":"sub","timestamp":"2026-01-02T10:00:02Z","data":{"requestId":"q","permissionRequest":{"kind":"shell","fullCommandText":"npm publish","intention":"Publish"}}}
+`
+	copilotAnswered = `{"type":"permission.completed","timestamp":"2026-01-02T10:00:05Z","data":{"requestId":"q"}}
+`
+	copilotFinished = `{"type":"tool.execution_complete","timestamp":"2026-01-02T10:00:06Z","data":{"toolCallId":"a","success":true}}
+{"type":"assistant.message","timestamp":"2026-01-02T10:00:07Z","data":{"content":"It is out.","toolRequests":[]}}
+`
+)
+
+const claudeListing = `[
+{"pid":1,"cwd":"/a","kind":"interactive","startedAt":1767348000000,"sessionId":"idle","name":"finished one","status":"idle"},
+{"pid":2,"cwd":"/b","kind":"interactive","startedAt":1767348000000,"sessionId":"busy","name":"busy one","status":"busy"},
+{"pid":3,"cwd":"/c","kind":"interactive","startedAt":1767348000000,"sessionId":"asks","name":"asking one","status":"waiting","waitingFor":"permission prompt"},
+{"pid":4,"cwd":"/c","kind":"interactive","startedAt":1767347500000,"sessionId":"behind","name":"behind one","status":"waiting","waitingFor":"permission prompt"},
+{"id":"j1","cwd":"/d","kind":"background","startedAt":1767347000000,"sessionId":"job","name":"job one","state":"blocked"},
+{"id":"j2","cwd":"/d","kind":"background","startedAt":1767347000000,"sessionId":"loop","name":"loop one","state":"working","status":"idle"}]`
+
+func names(rows []liveSession) string {
+	var out []string
+	for _, s := range rows {
+		out = append(out, fmt.Sprintf("%d %s: %s", s.state, s.name, s.detail))
+	}
+	return strings.Join(out, "\n")
+}
+
+func TestLook(t *testing.T) {
+	dir := liveWorld(t, claudeListing)
+	project := filepath.Join(dir, ".claude", "projects", "c")
+	if err := os.MkdirAll(project, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	appendTo(t, filepath.Join(project, "asks.jsonl"),
+		`{"type":"user","cwd":"/c","timestamp":"2026-01-02T12:00:00Z","message":{"content":"clean up"}}
+{"type":"assistant","timestamp":"2026-01-02T12:00:01Z","message":{"content":[{"type":"tool_use","id":"x","name":"Bash","input":{"command":"rm old"}}]}}
+`)
+	appendTo(t, filepath.Join(project, "behind.jsonl"),
+		`{"type":"user","cwd":"/c","timestamp":"2026-01-02T09:00:00Z","message":{"content":"tidy"}}`+"\n")
+	copilotWindow(t, dir, "live", copilotAsked, true)
+	copilotWindow(t, dir, "crashed", copilotAsked, false)
+
+	var w watcher
+	rows, err := w.look(context.Background(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `0 asking one: Allow Bash: rm old
+0 publish it: Allow: npm publish
+0 job one: 
+0 behind one: Waiting for: permission prompt
+1 busy one: 
+1 loop one: 
+2 finished one: `
+	if got := names(rows); got != want {
+		t.Fatalf("got:\n%s", got)
+	}
+	if rows[1].tty != "/dev/ttys9" || rows[1].dir != "/shop" || rows[2].job != "j1" || rows[0].job != "" {
+		t.Fatalf("%+v", rows[:4])
+	}
+	if n, err := w.othersNeedYou(context.Background(), "live"); n != 3 || err != nil {
+		t.Fatalf("others = %d, %v", n, err)
+	}
+
+	log := filepath.Join(dir, "copilot", "session-state", "live", "events.jsonl")
+	for _, step := range []struct {
+		add  string
+		want liveState
+	}{{copilotAnswered, working}, {copilotFinished, yourTurn}} {
+		appendTo(t, log, step.add)
+		if got := w.copilots(context.Background()); len(got) != 1 || got[0].state != step.want {
+			t.Fatalf("after %s: %+v", step.add, got)
+		}
+	}
+	if got := w.copilots(context.Background())[0].detail; got != "It is out." {
+		t.Fatalf("detail = %q", got)
+	}
+}
+
+func TestLookSharesAnswers(t *testing.T) {
+	dir := liveWorld(t, claudeListing)
+	asked := func() int {
+		b, _ := os.ReadFile(filepath.Join(dir, "asked"))
+		return strings.Count(string(b), "\n")
+	}
+	for range 3 {
+		if rows, err := listClaude(context.Background(), time.Minute); err != nil || len(rows) != 6 {
+			t.Fatal(len(rows), err)
+		}
+	}
+	if asked() != 1 {
+		t.Fatalf("asked %d times", asked())
+	}
+	st, err := os.Stat(filepath.Join(dir, "data", "gollum", "live.json"))
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatal(st, err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	if _, err := listClaude(context.Background(), time.Minute); err != nil || asked() != 2 {
+		t.Fatalf("another home must not share the answer: asked %d times, %v", asked(), err)
+	}
+}
+
+func TestLookWithoutClaude(t *testing.T) {
+	dir := liveWorld(t, "")
+	copilotWindow(t, dir, "live", copilotAsked, true)
+	var w watcher
+	if rows, err := w.look(context.Background(), 0); err != nil || len(rows) != 1 {
+		t.Fatalf("not installed: %d rows, %v", len(rows), err)
+	}
+	for _, body := range []string{"echo Unknown command", "exit 1"} {
+		script(t, "claude", body)
+		if rows, err := w.look(context.Background(), 0); err == nil || len(rows) != 1 {
+			t.Fatalf("%s: %d rows, %v", body, len(rows), err)
+		}
+	}
+}
+
+func TestCopilotState(t *testing.T) {
+	var tr transcript
+	if s := copilotState(&tr, time.Time{}); s != yourTurn {
+		t.Fatalf("nothing asked: %d", s)
+	}
+	tr.addAll([]byte(copilotAsked))
+	if s := copilotState(&tr, time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)); s != yourTurn {
+		t.Fatalf("left over from before a resume: %d", s)
+	}
+	tr.addAll([]byte(`{"type":"session.shutdown","data":{}}`))
+	if len(tr.asks) != 0 {
+		t.Fatal("a question does not outlive the session")
+	}
+	tr.addAll([]byte(`{"type":"tool.execution_complete","timestamp":"2026-01-02T10:00:06Z","data":{"toolCallId":"a","success":true}}
+{"type":"tool.execution_start","timestamp":"2026-01-02T10:00:07Z","data":{"toolCallId":"b","toolName":"ask_user","arguments":{"question":"which one?"}}}`))
+	if s := copilotState(&tr, time.Time{}); s != needsYou {
+		t.Fatalf("a question: %d", s)
+	}
+}
+
+func TestLiveScreen(t *testing.T) {
+	now := time.Date(2026, 1, 20, 12, 0, 0, 0, time.UTC)
+	o := newOverviewer(context.Background(), "dark")
+	o.now = func() time.Time { return now }
+	row := func(id string, state liveState, ago time.Duration) liveSession {
+		return liveSession{id: id, name: id + " 日本語 " + strings.Repeat("long ", 20), dir: "/" + strings.Repeat("deep/", 20) + id,
+			agent: claude, state: state, since: now.Add(-ago), detail: strings.Repeat("detail ", 40),
+			turn: &turn{prompt: "p", items: []item{{kind: itemText, text: "reply of " + id}}}}
+	}
+	rows := []liveSession{row("ask", needsYou, 14*24*time.Hour), row("work", working, time.Second), row("done", yourTurn, 3*time.Hour)}
+	o.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	checkFrame(t, o.View(), 120, 30)
+	o.Update(looked{sessions: rows})
+	v := ansi.Strip(o.View())
+	for _, want := range []string{"Needs you (1)", "Working (1)", "Your turn (1)", "14d", "3h", "reply of ask", "Needs you · detail"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("no %q in\n%s", want, v)
+		}
+	}
+
+	press(o, "j", "j")
+	o.Update(looked{sessions: []liveSession{rows[2], rows[1]}}) // answered elsewhere
+	if o.chosen().id != "done" {
+		t.Fatalf("the choice moved to %s", o.chosen().id)
+	}
+	o.Update(looked{sessions: rows[:1]})
+	if o.chosen().id != "ask" {
+		t.Fatal("a closed session should leave another chosen")
+	}
+	o.Update(looked{})
+	press(o, "enter", "j")
+	if v := ansi.Strip(o.View()); !strings.Contains(v, "No sessions are open") {
+		t.Fatal(v)
+	}
+
+	for range 20 {
+		rows = append(rows, row(fmt.Sprint("more", len(rows)), yourTurn, time.Hour))
+	}
+	o.Update(looked{sessions: rows})
+	for _, size := range [][2]int{{40, 5}, {60, 12}, {90, 16}, {200, 60}} {
+		o.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		for _, k := range []string{"G", "?", "q", " ", "g"} {
+			press(o, k)
+			checkFrame(t, o.View(), size[0], size[1])
+			if v := ansi.Strip(o.View()); !o.help && !strings.Contains(v, "▌") {
+				t.Fatalf("%v after %q: the choice is not visible\n%s", size, k, v)
+			}
+		}
+		o.problem = strings.Repeat("problem ", 40)
+		checkFrame(t, o.View(), size[0], size[1])
+		o.problem = ""
+	}
+}

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +13,7 @@ import (
 // Copilot CLI event types contain a dot, such as "user.message"; Claude Code's
 // record types never do, which is how add tells the two apart.
 func (t *transcript) addCopilot(r record) bool {
+	t.permission(r) // a subagent's questions need an answer too
 	if r.AgentID != "" {
 		return false // subagent
 	}
@@ -112,6 +115,34 @@ func (t *transcript) addCopilot(r record) bool {
 		return true
 	}
 	return false
+}
+
+// permission keeps track of the questions that are waiting for an answer.
+func (t *transcript) permission(r record) {
+	switch r.Type {
+	case "session.start", "session.resume", "session.shutdown", "abort":
+		t.asks = nil
+	case "permission.requested", "permission.completed":
+		var d struct {
+			ID      string `json:"requestId"`
+			Request struct {
+				Kind      string `json:"kind"`
+				Command   string `json:"fullCommandText"`
+				File      string `json:"fileName"`
+				Path      string `json:"path"`
+				URL       string `json:"url"`
+				Intention string `json:"intention"`
+			} `json:"permissionRequest"`
+		}
+		if json.Unmarshal(r.Data, &d) != nil || d.ID == "" {
+			return
+		}
+		t.asks = slices.DeleteFunc(t.asks, func(a ask) bool { return a.id == d.ID })
+		if r.Type == "permission.requested" {
+			q := d.Request
+			t.asks = append(t.asks, ask{d.ID, clean(cmp.Or(q.Command, q.File, q.Path, q.URL, q.Intention, q.Kind))})
+		}
+	}
 }
 
 // finish marks the current turn as complete and adds up its working time.

@@ -15,8 +15,9 @@ import (
 const usage = `gollum [args...]            start Claude Code with history on top
 gollum browse               browse, search and resume archived sessions
 gollum sync                 update the archive now
+gollum live                 every open session, those that need you first
 
-gollum copilot [args...]    the same three for Copilot CLI, with its own archive
+gollum copilot [args...]    the first three for Copilot CLI, with its own archive
 gollum copilot browse
 gollum copilot sync
 
@@ -62,6 +63,11 @@ func run(args []string) error {
 	case "-h", "--help", "help":
 		fmt.Println(usage)
 		return nil
+	case "live":
+		if len(args) != 1 {
+			return errors.New("usage: gollum live")
+		}
+		return runLive()
 	case "view":
 		if len(args) != 2 {
 			return errors.New("usage: gollum view <file.jsonl>")

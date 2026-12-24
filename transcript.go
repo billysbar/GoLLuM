@@ -145,7 +145,10 @@ type transcript struct {
 	cwd    string
 	turns  []turn
 	calls  map[string]itemRef
+	asks   []ask // Copilot only: permission questions nobody has answered
 }
+
+type ask struct{ id, what string }
 
 // poll reads newly completed lines and reports whether any turn changed.
 func (t *transcript) poll() (bool, error) {

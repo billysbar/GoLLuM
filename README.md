@@ -40,6 +40,7 @@ go build -o gollum .     # then put it somewhere on your PATH
 | `gollum [args...]` | Start Claude Code with history on top; arguments are passed on |
 | `gollum copilot [args...]` | The same for Copilot CLI |
 | `gollum claude [args...]` | Claude Code, whatever the default |
+| `gollum live` | Every open session, those that need you first |
 | `gollum browse`, `gollum copilot browse` | Browse, search and resume archived sessions |
 | `gollum sync`, `gollum copilot sync` | Update the archive now |
 | `gollum view <file.jsonl>` | Open one session file |
@@ -83,6 +84,30 @@ is still working.
 
 Dimmed italic text in the output is Claude Code's own summary, shown where it
 did not save the full text. `y` leaves it out.
+
+`gollum live` is for a window of its own, when several sessions are open:
+
+```
+╭─ Open sessions (3) ──────────────────────────────────────────────────────────╮
+│ Needs you (1)                                                                │
+│▌ ! payment-retry     ~/api    Claude Code  4m      Allow Bash: npm publish   │
+│ Working (1)                                                                  │
+│  ⠹ add a test for it ~/shop   Copilot      48s     add a test for it         │
+│ Your turn (1)                                                                │
+│  ✓ launch-plan       ~/site   Claude Code  6m      The plan is ready.        │
+╰─ ↑↓ choose · enter go to it · ? keys · q quit ───────────────────────────────╯
+```
+
+**Needs you** means a session cannot go on until you answer it; **Your turn** means
+it has finished. A preview of the chosen session's latest prompt and reply is below
+the list, and `Space` and `b` scroll it. `Enter`, or a click on the chosen one, goes
+to the session's window. That needs iTerm2, and macOS asks once whether to allow it.
+A Claude Code background session has no window, so it opens in place; `Ctrl-Z` comes
+back.
+
+It shows every Claude Code session on this computer, however it was started, but only
+the Copilot sessions that were started with `gollum`. Each GoLLuM window's status bar
+also says how many other sessions need you.
 
 `gollum browse` lists sessions beside a preview of the chosen one: its latest
 prompts and last reply, or for a search, the match. It starts with the current
@@ -151,7 +176,8 @@ are found through `CLAUDE_CONFIG_DIR` and `COPILOT_HOME` if those are set.
 
 - Archives live in `~/.local/share/gollum/`: `history.db` for Claude Code and
   `history-copilot.db` for Copilot. Delete a file to forget that history. Pane
-  sizes are kept beside them in `layout.json`.
+  sizes are kept beside them in `layout.json`, and the last list of open Claude Code
+  sessions in `live.json`.
 - They hold full transcripts, **including any secrets that appeared in a
   session**. Only your user can read them, but they are not encrypted.
 - GoLLuM itself makes no network requests.
@@ -165,6 +191,7 @@ are found through `CLAUDE_CONFIG_DIR` and `COPILOT_HOME` if those are set.
 - A resumed Copilot session appears after your next prompt, not immediately.
 - Replies appear in finished chunks, not word by word.
 - Subagent conversations are not shown.
+- `gollum live` needs a Claude Code with `claude agents --json`.
 
 ## Develop
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -80,6 +81,11 @@ type model struct {
 	quitHint  string
 	help      bool   // the keys are listed in place of the output
 	switchKey string // tmux key that moves focus here, when live
+
+	watch    watcher // for counting the other sessions that need you
+	counting bool
+	countAt  time.Time
+	need     int
 }
 
 func newModel(tr transcript, style string) *model {
@@ -127,6 +133,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tick:
 		m.refresh()
+		if cmd := m.countOthers(); cmd != nil {
+			return m, tea.Batch(nextTick(), cmd)
+		}
 		// Bubble Tea can miss a resize during startup, which is when tmux attaches.
 		if w, h, err := term.GetSize(os.Stdout.Fd()); err == nil && (w != m.w || h != m.h) {
 			return m, tea.Batch(nextTick(), tea.WindowSize())
@@ -145,6 +154,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.key(msg)
 	case tea.MouseMsg:
 		return m, m.mouse(msg)
+	case counted:
+		m.counting, m.countAt = false, m.now()
+		if msg.err == nil {
+			m.need = msg.need
+		}
 	case leaveFailed:
 		m.say("could not exit: " + oneLine(msg.err.Error()))
 	case rerunDone:
@@ -153,6 +167,28 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+type counted struct {
+	need int
+	err  error
+}
+
+// countOthers keeps the status bar's count of sessions that need you up to date.
+// It is only a hint, so when that fails the last count stays.
+func (m *model) countOthers() tea.Cmd {
+	if m.state == "" || m.counting || m.now().Sub(m.countAt) < liveCountEvery {
+		return nil
+	}
+	m.counting = true
+	own, was := sessionID(m.tr.path), m.need
+	return func() tea.Msg {
+		n, err := m.watch.othersNeedYou(context.Background(), own)
+		if err == nil && n != was {
+			err = showNeed(n)
+		}
+		return counted{n, err}
+	}
 }
 
 func (m *model) resize(w, h int) {
@@ -643,12 +679,16 @@ func (m *model) running(i int) bool {
 		(!t.command || t.replied) && t.last.After(m.started)
 }
 
+func spinner(now time.Time) string {
+	frames := []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
+	return string(frames[int(now.UnixMilli()/pollEvery.Milliseconds())%len(frames)])
+}
+
 func (m *model) icon(i int) string {
 	t := &m.tr.turns[i]
 	switch {
 	case m.running(i):
-		frames := []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
-		return warn.Render(string(frames[int(m.now().UnixMilli()/pollEvery.Milliseconds())%len(frames)]))
+		return warn.Render(spinner(m.now()))
 	case t.interrupted:
 		return warn.Render("■")
 	case t.failed:

@@ -22,6 +22,7 @@ Install
 Use
     gollum               start Claude Code with history on top
     gollum copilot       the same for Copilot CLI
+    gollum live          every open session, those that need you first
     gollum browse        browse and search every archived session
     gollum --help        everything else
 
