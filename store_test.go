@@ -75,8 +75,16 @@ func TestArchive(t *testing.T) {
 	}
 }
 
+// pressResume presses o and waits for what it finds out.
+func pressResume(b *browser) {
+	if cmd := b.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o")}); cmd != nil {
+		b.update(cmd())
+	}
+}
+
 func TestResumeFromBrowser(t *testing.T) {
-	dir := t.TempDir()
+	dir := liveWorld(t, "")
+	script(t, "ps", "echo ttys9")
 	root, work := filepath.Join(dir, "sessions"), filepath.Join(dir, "work")
 	if err := os.Mkdir(work, 0o700); err != nil {
 		t.Fatal(err)
@@ -102,23 +110,63 @@ func TestResumeFromBrowser(t *testing.T) {
 		if _, err := st.sync(context.Background(), nil); err != nil {
 			t.Fatal(err)
 		}
-		b := &browser{st: st, agent: a, style: "dark"}
+		b := &browser{st: st, agent: a, ctx: context.Background(), style: "dark"}
 		b.reload()
 		b.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 		press(b, "/", "o")
 		if b.resume != nil || b.query != "o" {
 			t.Fatalf("%s: o should be typed into a search", a.bin)
 		}
-		press(b, "esc", "o")
+		press(b, "esc")
+		pressResume(b)
 		if b.resume == nil || *b.resume != (resumable{"abc-1", work}) {
 			t.Fatalf("%s: resume = %+v, note %q", a.bin, b.resume, b.note)
 		}
 		b.resume = nil
-		press(b, "enter", "o")
+		press(b, "enter")
+		pressResume(b)
 		if b.open == nil || b.resume == nil {
 			t.Fatalf("%s: could not resume from inside the session", a.bin)
 		}
 		b.resume = nil
+
+		// The same session, open in a window.
+		run := filepath.Join(dir, "gollum-"+a.bin)
+		if a == claude {
+			script(t, "claude", `echo '[{"pid":7,"kind":"interactive","sessionId":"abc-1","status":"idle"}]'`)
+		} else {
+			if err := os.Mkdir(run, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			appendTo(t, filepath.Join(run, "session"), file)
+			appendTo(t, filepath.Join(run, "tty"), "/dev/ttys9\n")
+		}
+		for answer, want := range map[string]string{
+			`[ "$3" = /dev/ttys9 ] && echo ok`: "went to its window",
+			"echo none":                        "already open in another window: it is not in an iTerm2 window",
+		} {
+			script(t, "osascript", answer)
+			pressResume(b)
+			if b.resume != nil || !strings.Contains(b.open.flash, want) {
+				t.Fatalf("%s: started a second copy of an open session: %+v, %q", a.bin, b.resume, b.open.flash)
+			}
+		}
+		if a == claude {
+			_ = os.Remove(filepath.Join(dir, "data", "gollum", "live.json"))
+			script(t, "claude", `echo '[{"id":"j","kind":"background","sessionId":"abc-1","state":"working"}]'`)
+			pressResume(b)
+			if b.resume != nil || !strings.Contains(b.open.flash, "in the background") {
+				t.Fatalf("background: %+v, %q", b.resume, b.open.flash)
+			}
+			// An agent that cannot list its sessions must not stop one being resumed.
+			_ = os.Remove(filepath.Join(dir, "data", "gollum", "live.json"))
+			script(t, "claude", "exit 1")
+			pressResume(b)
+			if b.resume == nil {
+				t.Fatalf("not resumed: %q", b.open.flash)
+			}
+			b.resume = nil
+		}
 		if err := os.Remove(file); err != nil {
 			t.Fatal(err)
 		}

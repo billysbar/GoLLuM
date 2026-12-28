@@ -392,6 +392,33 @@ const focusScript = `on run argv
 	return "none"
 end run`
 
+// openSession finds a session if it is open right now. An agent that cannot say, or a
+// Copilot started without GoLLuM, counts as not open.
+func openSession(ctx context.Context, a *agent, id string) (liveSession, bool) {
+	s := liveSession{id: id, agent: a}
+	if a == claude {
+		listed, _ := listClaude(ctx, time.Second)
+		for _, l := range listed {
+			if l.SessionID == id {
+				s.pid = l.PID
+				if l.Kind == "background" {
+					s.job = l.ID
+				}
+				return s, true
+			}
+		}
+		return s, false
+	}
+	for _, w := range openWindows() {
+		if sessionID(w.path) == id {
+			if s.tty = w.tty(ctx); s.tty != "" {
+				return s, true
+			}
+		}
+	}
+	return s, false
+}
+
 // goThere shows the window a session is open in.
 func (s liveSession) goThere(ctx context.Context) error {
 	tty := s.tty

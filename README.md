@@ -161,7 +161,7 @@ These work in the list:
 | `Enter`, or click the chosen one | Read it, with the history pane's keys |
 | `a` | Switch between this folder and all folders |
 | `Space` `b`, or the wheel over it | Scroll the preview |
-| `o` | Resume it live in its original folder; also works while reading it |
+| `o` | Resume it live in its original folder, or go to its window if it is already open; also works while reading it |
 | `/` | Search prompts and output, in this folder or all of them |
 | `Esc` | Clear the search, or go back to the list from a session |
 | `?` | List these keys |

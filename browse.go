@@ -47,27 +47,28 @@ type previewLoaded struct {
 // browser lists archived sessions, or prompts matching a search, beside a preview
 // of the chosen one, and opens them in a session view.
 type browser struct {
-	st      *store
-	agent   *agent
-	ctx     context.Context
-	style   string
-	w, h    int
-	folder  scope
-	all     bool // every folder, not only the current one
-	rows    []entry
-	list    []listLine // turn is an index into rows
-	sel     int
-	top     int
-	query   string
-	typing  bool
-	syncing bool
-	done    atomic.Int64
-	total   atomic.Int64
-	note    string
-	open    *model
-	reading int64      // session shown in open
-	resume  *resumable // session to continue once the browser has closed
-	help    bool       // the keys are listed in place of everything else
+	st       *store
+	agent    *agent
+	ctx      context.Context
+	style    string
+	w, h     int
+	folder   scope
+	all      bool // every folder, not only the current one
+	rows     []entry
+	list     []listLine // turn is an index into rows
+	sel      int
+	top      int
+	query    string
+	typing   bool
+	syncing  bool
+	done     atomic.Int64
+	total    atomic.Int64
+	note     string
+	open     *model
+	reading  int64      // session shown in open
+	checking bool       // whether the session to resume is open already
+	resume   *resumable // session to continue once the browser has closed
+	help     bool       // the keys are listed in place of everything else
 
 	wanted entryKey // preview asked for last
 	shown  entryKey // preview in pv
@@ -372,6 +373,8 @@ func (b *browser) update(msg tea.Msg) tea.Cmd {
 		return nil
 	case previewDue:
 		return b.loadPreview(msg.key)
+	case resumeChecked:
+		return b.resumeOrSay(msg)
 	case previewLoaded:
 		b.keep(msg)
 		return nil
@@ -506,27 +509,64 @@ func (b *browser) press(msg tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
+// resumeChecked says whether a session about to be resumed is open already.
+type resumeChecked struct {
+	session resumable
+	open    bool
+	job     bool  // open in the background, so it has no window
+	err     error // from going to its window
+}
+
+// say shows a message where the user is looking.
+func (b *browser) say(s string) {
+	if b.open != nil {
+		b.open.say(s)
+	} else {
+		b.note = s
+	}
+}
+
 // resumeSession closes the browser to continue the chosen session, or says why
-// that is not possible.
+// that is not possible. A session that is open already is shown instead: a second
+// copy would write to the same file.
 func (b *browser) resumeSession() tea.Cmd {
 	id := b.reading
 	if b.open == nil {
 		id = b.key().session
 	}
-	if id == 0 {
+	if id == 0 || b.checking {
 		return nil
 	}
 	r, err := b.st.resumable(id)
 	if err != nil {
-		if why := "cannot resume: " + oneLine(err.Error()); b.open != nil {
-			b.open.say(why)
-		} else {
-			b.note = why
-		}
+		b.say("cannot resume: " + oneLine(err.Error()))
 		return nil
 	}
-	b.resume = &r
-	return tea.Quit
+	b.checking = true
+	return func() tea.Msg {
+		s, open := openSession(b.ctx, b.agent, r.id)
+		msg := resumeChecked{session: r, open: open, job: s.job != ""}
+		if open && !msg.job {
+			msg.err = s.goThere(b.ctx)
+		}
+		return msg
+	}
+}
+
+func (b *browser) resumeOrSay(msg resumeChecked) tea.Cmd {
+	b.checking = false
+	switch {
+	case !msg.open:
+		b.resume = &msg.session
+		return tea.Quit
+	case msg.job:
+		b.say("it is already running in the background: open it from gollum live")
+	case msg.err != nil:
+		b.say("it is already open in another window: " + oneLine(msg.err.Error()))
+	default:
+		b.say("it was already open, so this went to its window")
+	}
+	return nil
 }
 
 func (b *browser) enter() {
