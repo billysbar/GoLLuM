@@ -1,6 +1,5 @@
-// GoLLuM shows prompt and output history above a real, unmodified Claude Code
-// or Copilot CLI session, and keeps a searchable archive for each. It only ever
-// reads the agents' own files.
+// GoLLuM (Go + LLM) shows where you were in every open Claude Code and Copilot CLI
+// session, and keeps a searchable archive. It only ever reads the agents' own files.
 package main
 
 import (
@@ -12,7 +11,9 @@ import (
 	"strings"
 )
 
-const usage = `gollum [args...]            start Claude Code with its history on F2
+const usage = `GoLLuM is Go + LLM: remember where you were in every AI coding session.
+
+gollum [args...]            start Claude Code with its history on F2
 gollum browse               browse, search and resume archived sessions
 gollum sync                 update the archive now
 gollum live                 every open session, those that need you first; also F7
@@ -47,6 +48,9 @@ func run(args []string) error {
 	}
 	if args[0] == "browse" || args[0] == "sync" {
 		if a, err = trailingAgent(a, typed, args); err != nil {
+			return err
+		}
+		if err := noticeArchive(); err != nil {
 			return err
 		}
 		if args[0] == "browse" {

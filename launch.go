@@ -78,6 +78,11 @@ func launch(a *agent, args []string) error {
 			return fmt.Errorf("%s not found on PATH", bin)
 		}
 	}
+	if conf.Archive {
+		if err := noticeArchive(); err != nil {
+			return err
+		}
+	}
 	// Survive the terminal window closing, so the deferred cleanup still runs.
 	// The attached tmux client exits by itself when its terminal goes away.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP, syscall.SIGTERM)
