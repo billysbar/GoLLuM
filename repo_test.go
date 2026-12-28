@@ -86,8 +86,11 @@ func TestShowPlace(t *testing.T) {
 	if err := showPlace(place{name: "#[fg=red]x", branch: "a#1;", changed: 3}); err != nil {
 		t.Fatal(err)
 	}
+	if err := showPlace(place{name: "x", branch: "main", changed: 1}); err != nil {
+		t.Fatal(err)
+	}
 	b, _ := os.ReadFile(filepath.Join(dir, "sent"))
-	for _, want := range []string{"|@repo|##[fg=red]x|", "|@repo_marks| a##1; · 3 changed|"} {
+	for _, want := range []string{"|@repo|##[fg=red]x|", "|@repo_marks| a##1; · 3 files changed|", "|@repo_marks| main · 1 file changed|"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("no %q in\n%s", want, b)
 		}

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"hash/fnv"
 	"os/exec"
 	"path/filepath"
@@ -147,7 +146,7 @@ func showPlace(p place) error {
 		marks = " " + text(p.branch, 40)
 	}
 	if p.changed > 0 {
-		marks += fmt.Sprintf(" · %d changed", p.changed)
+		marks += " · " + plural(p.changed, "file") + " changed"
 	}
 	for _, set := range [][2]string{
 		{"@repo_colour", "colour" + repoColour(p.name)}, {"@repo", text(p.name, 30)}, {"@repo_marks", marks},
