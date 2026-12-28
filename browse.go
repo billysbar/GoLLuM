@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 type syncDone struct {
@@ -279,8 +280,16 @@ func (b *browser) overview(tr *transcript, e entry) []string {
 		where = "folder not recorded"
 	}
 	p := page{}
+	if tr.branch != "" {
+		where += " · " + tr.branch
+	}
 	p.add(dim.Render(ansiCut(where+" · "+plural(e.prompts, "prompt"), w)))
 	p.gap()
+	if tr.recap.text != "" {
+		p.add(rule(tr.recapHeading(time.Now()), w))
+		p.add(ansi.Wrap(tr.recap.text, w, ""))
+		p.gap()
+	}
 	clock, n := "15:04", len(tr.turns)
 	if n > 0 && !sameDay(tr.turns[0].at, tr.turns[n-1].at) {
 		clock = "_2 Jan 15:04"
@@ -573,11 +582,11 @@ func (b *browser) listLines(w int) []string {
 		if e.turn >= 0 {
 			info = highlight(nearMatch(oneLine(e.snippet), w/3))
 		} else {
-			info = e.at.Local().Format("15:04") + " · " + plural(e.prompts, "prompt")
+			info = dim.Render(e.at.Local().Format("15:04") + " · " + plural(e.prompts, "prompt"))
 			if e.project != "" && (b.all || !slices.Contains(b.folder.exact, e.project)) {
-				info += " · " + filepath.Base(e.project)
+				name := filepath.Base(e.project)
+				info += dim.Render(" · ") + repoStyle(name).Render(name)
 			}
-			info = dim.Render(info)
 		}
 		out = append(out, bar+"  "+ansiCut(info, w-5))
 	}

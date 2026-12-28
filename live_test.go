@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -126,7 +127,7 @@ func TestLook(t *testing.T) {
 	if got := names(rows); got != want {
 		t.Fatalf("got:\n%s", got)
 	}
-	if rows[1].tty != "/dev/ttys9" || rows[1].dir != "/shop" || rows[2].job != "j1" || rows[0].job != "" {
+	if rows[1].tty != "/dev/ttys9" || rows[1].where.name != "shop" || rows[2].job != "j1" || rows[0].job != "" {
 		t.Fatalf("%+v", rows[:4])
 	}
 	if n, err := w.othersNeedYou(context.Background(), "live"); n != 3 || err != nil {
@@ -212,8 +213,8 @@ func TestLiveScreen(t *testing.T) {
 	o := newOverviewer(context.Background(), "dark")
 	o.now = func() time.Time { return now }
 	row := func(id string, state liveState, ago time.Duration) liveSession {
-		return liveSession{id: id, name: id + " 日本語 " + strings.Repeat("long ", 20), dir: "/" + strings.Repeat("deep/", 20) + id,
-			agent: claude, state: state, since: now.Add(-ago), detail: strings.Repeat("detail ", 40),
+		return liveSession{id: id, name: id + " 日本語 " + strings.Repeat("long ", 20), where: place{name: "repo-" + id, branch: strings.Repeat("deep/", 20), changed: 2, top: "/" + id},
+			recap: strings.Repeat("The goal was "+id+". ", 30), noted: "Recap · 5m ago", agent: claude, state: state, since: now.Add(-ago), detail: strings.Repeat("detail ", 40),
 			turn: &turn{prompt: "p", items: []item{{kind: itemText, text: "reply of " + id}}}}
 	}
 	rows := []liveSession{row("ask", needsYou, 14*24*time.Hour), row("work", working, time.Second), row("done", yourTurn, 3*time.Hour)}
@@ -221,11 +222,23 @@ func TestLiveScreen(t *testing.T) {
 	checkFrame(t, o.View(), 120, 30)
 	o.Update(looked{sessions: rows})
 	v := ansi.Strip(o.View())
-	for _, want := range []string{"Needs you (1)", "Working (1)", "Your turn (1)", "14d", "3h", "reply of ask", "Needs you · detail"} {
+	for _, want := range []string{"Needs you (1)", "Working (1)", "Your turn (1)", "14d", "3h", "reply of ask", "Needs you · detail",
+		"repo-ask* deep/", "2 uncommitted files", "Recap · 5m ago", "The goal was ask."} {
 		if !strings.Contains(v, want) {
 			t.Errorf("no %q in\n%s", want, v)
 		}
 	}
+
+	if strings.Contains(v, "Also open") {
+		t.Fatal("no other session is in this folder")
+	}
+	shared := slices.Clone(rows)
+	shared[1].where = shared[0].where
+	o.Update(looked{sessions: shared})
+	if v := ansi.Strip(o.View()); !strings.Contains(v, "Also open in this folder: work") {
+		t.Fatal(v)
+	}
+	o.Update(looked{sessions: rows})
 
 	press(o, "j", "j")
 	o.Update(looked{sessions: []liveSession{rows[2], rows[1]}}) // answered elsewhere

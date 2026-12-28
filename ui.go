@@ -86,6 +86,7 @@ type model struct {
 	counting bool
 	countAt  time.Time
 	need     int
+	where    place // shown in the status bar
 }
 
 func newModel(tr transcript, style string) *model {
@@ -158,7 +159,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		return m, m.mouse(msg)
 	case counted:
-		m.counting, m.countAt = false, m.now()
+		m.counting, m.countAt, m.where = false, m.now(), msg.where
 		if msg.err == nil {
 			m.need = msg.need
 		}
@@ -173,24 +174,33 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 type counted struct {
-	need int
-	err  error
+	need  int
+	where place
+	err   error
 }
 
-// countOthers keeps the status bar's count of sessions that need you up to date.
-// It is only a hint, so when that fails the last count stays.
+// countOthers keeps the status bar's repo and its count of sessions that need you
+// up to date. They are only hints, so when that fails the last ones stay.
 func (m *model) countOthers() tea.Cmd {
 	if m.state == "" || m.counting || m.now().Sub(m.countAt) < liveCountEvery {
 		return nil
 	}
 	m.counting = true
-	own, was := sessionID(m.tr.path), m.need
+	own, was, wasIn := sessionID(m.tr.path), m.need, m.where
+	dirs := []string{m.tr.dir, m.tr.cwd}
+	if dir, err := os.Getwd(); err == nil {
+		dirs = append(dirs, dir)
+	}
 	return func() tea.Msg {
+		where := m.watch.places.of(context.Background(), dirs...)
+		if where != wasIn && showPlace(where) != nil {
+			where = wasIn // tried again next time
+		}
 		n, err := m.watch.othersNeedYou(context.Background(), own)
 		if err == nil && n != was {
 			err = showNeed(n)
 		}
-		return counted{n, err}
+		return counted{n, where, err}
 	}
 }
 

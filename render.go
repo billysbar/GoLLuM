@@ -441,6 +441,26 @@ func shortDuration(d time.Duration) string {
 	return fmt.Sprintf("%dh %02dm", int(d.Hours()), int(d.Minutes())%60)
 }
 
+// ago says how long ago something was, to the nearest useful unit.
+func ago(t, now time.Time) string {
+	if s := age(now.Sub(t)); s != "now" {
+		return s + " ago"
+	}
+	return "just now"
+}
+
+func age(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	}
+	return fmt.Sprintf("%dd", int(d.Hours())/24)
+}
+
 func dayName(t time.Time) string { return t.Local().Format("Mon 2 Jan 2006") }
 
 func sameDay(a, b time.Time) bool {

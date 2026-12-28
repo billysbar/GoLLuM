@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"regexp"
@@ -142,13 +143,41 @@ type transcript struct {
 	path   string
 	offset int64
 	title  string
-	cwd    string
+	cwd    string // where it started
+	dir    string // where it was last
+	branch string // the last one recorded
+	recap  recap
 	turns  []turn
 	calls  map[string]itemRef
 	asks   []ask // Copilot only: permission questions nobody has answered
 }
 
 type ask struct{ id, what string }
+
+// recap is Claude Code's own note of the goal, the state and the next step. It
+// writes one when its window has been left alone for a while.
+type recap struct {
+	text  string
+	at    time.Time
+	turns int // how many there were by then
+}
+
+const recapAdvice = "(turn off recaps in /config)"
+
+// recapHeading says how old the recap is, or is empty if there is none.
+func (t *transcript) recapHeading(now time.Time) string {
+	if t.recap.text == "" {
+		return ""
+	}
+	s := "Recap · " + ago(t.recap.at, now)
+	switch n := len(t.turns) - t.recap.turns; {
+	case n == 1:
+		s += ", before the last prompt"
+	case n > 1:
+		s += fmt.Sprintf(", before the last %d prompts", n)
+	}
+	return s
+}
 
 // poll reads newly completed lines and reports whether any turn changed.
 func (t *transcript) poll() (bool, error) {
@@ -198,6 +227,8 @@ type record struct {
 	APIError   bool            `json:"isApiErrorMessage"`
 	Timestamp  time.Time       `json:"timestamp"`
 	CWD        string          `json:"cwd"`
+	Branch     string          `json:"gitBranch"`
+	Content    json.RawMessage `json:"content"`
 	Title      string          `json:"aiTitle"`
 	AgentID    string          `json:"agentId"` // Copilot
 	Data       json.RawMessage `json:"data"`    // Copilot
@@ -237,6 +268,12 @@ func (t *transcript) add(line []byte) bool {
 	if t.cwd == "" {
 		t.cwd = clean(r.CWD)
 	}
+	if r.CWD != "" {
+		t.dir, t.branch = r.CWD, clean(r.Branch)
+		if t.branch == "HEAD" { // not on one
+			t.branch = ""
+		}
+	}
 	switch r.Type {
 	case "ai-title":
 		if s := clean(r.Title); s != "" {
@@ -248,6 +285,12 @@ func (t *transcript) add(line []byte) bool {
 			cur.done = true
 			cur.took += time.Duration(r.DurationMs) * time.Millisecond
 			return true
+		}
+		if r.Subtype == "away_summary" {
+			s := strings.TrimSpace(strings.TrimSuffix(plainText(blocks(r.Content)), recapAdvice))
+			if s != "" {
+				t.recap = recap{oneLine(s), r.Timestamp, len(t.turns)}
+			}
 		}
 	case "assistant":
 		return t.assistant(r)

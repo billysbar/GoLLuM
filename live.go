@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -30,12 +31,15 @@ var liveGroups = []string{"Needs you", "Working", "Your turn"}
 type liveSession struct {
 	id     string
 	name   string
-	dir    string
+	where  place
 	agent  *agent
 	state  liveState
 	since  time.Time
-	detail string // what it waits for, is doing or said last
-	turn   *turn  // the latest; nil before the first prompt
+	detail string   // what it waits for, is doing or said last
+	turn   *turn    // the latest; nil before the first prompt
+	recap  string   // Claude Code's note of where it had got to, if any
+	noted  string   // when that was
+	dirs   []string // it may be working in, best first
 	pid    int
 	job    string // set for a background session, which has no window
 	tty    string // terminal it is shown in, if that is known already
@@ -142,7 +146,10 @@ func (w window) tty(ctx context.Context) string {
 
 // watcher follows the transcripts of open sessions from one look to the next. It
 // must not be used by two goroutines at once.
-type watcher struct{ seen map[string]*transcript }
+type watcher struct {
+	seen   map[string]*transcript
+	places places
+}
 
 func (w *watcher) read(path string) *transcript {
 	tr := w.seen[path]
@@ -164,8 +171,8 @@ func (w *watcher) look(ctx context.Context, maxAge time.Duration) ([]liveSession
 	var out []liveSession
 	for _, l := range listed {
 		s := liveSession{
-			id: l.SessionID, name: clean(l.Name), dir: tilde(clean(l.CWD)), agent: claude,
-			state: l.state(), since: time.UnixMilli(l.StartedAt), pid: l.PID,
+			id: l.SessionID, name: clean(l.Name), agent: claude,
+			state: l.state(), since: time.UnixMilli(l.StartedAt), pid: l.PID, dirs: []string{l.CWD},
 		}
 		if l.Kind == "background" {
 			s.job = l.ID
@@ -189,6 +196,7 @@ func (w *watcher) look(ctx context.Context, maxAge time.Duration) ([]liveSession
 			delete(w.seen, path)
 		}
 	}
+	w.locate(ctx, out)
 	slices.SortStableFunc(out, func(a, b liveSession) int {
 		if a.state != b.state {
 			return int(a.state - b.state)
@@ -196,6 +204,15 @@ func (w *watcher) look(ctx context.Context, maxAge time.Duration) ([]liveSession
 		return b.since.Compare(a.since)
 	})
 	return out, err
+}
+
+// locate finds the repo each session works in, all at once as one can be slow.
+func (w *watcher) locate(ctx context.Context, rows []liveSession) {
+	var wg sync.WaitGroup
+	for i := range rows {
+		wg.Go(func() { rows[i].where = w.places.of(ctx, rows[i].dirs...) })
+	}
+	wg.Wait()
 }
 
 type copilotSession struct {
@@ -216,7 +233,7 @@ func (w *watcher) copilots(ctx context.Context) []copilotSession {
 		}
 		tr := w.read(win.path)
 		s := liveSession{
-			id: sessionID(win.path), dir: tilde(tr.cwd), agent: copilot,
+			id: sessionID(win.path), agent: copilot,
 			state: copilotState(tr, win.started), since: win.started, tty: tty,
 		}
 		if len(tr.turns) > 0 {
@@ -258,6 +275,8 @@ func (t *turn) pending() *item {
 // describe fills in what the transcript knows. It copies the turn, because the
 // transcript goes on changing in the background.
 func (s *liveSession) describe(tr *transcript) {
+	s.dirs = append([]string{tr.dir, tr.cwd}, s.dirs...)
+	s.recap, s.noted = tr.recap.text, tr.recapHeading(time.Now())
 	if len(tr.turns) == 0 {
 		return
 	}

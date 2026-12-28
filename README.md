@@ -94,17 +94,30 @@ did not save the full text. `y` leaves it out.
 ```
 ╭─ Open sessions (3) ──────────────────────────────────────────────────────────╮
 │ Needs you (1)                                                                │
-│▌ ! payment-retry     ~/api    Claude Code  4m      Allow Bash: npm publish   │
+│▌ ! api* fix/retry  payment-retry      Claude Code  4m   Allow Bash: npm pub… │
 │ Working (1)                                                                  │
-│  ⠹ add a test for it ~/shop   Copilot      48s     add a test for it         │
+│  ⠹ shop main       add a test for it  Copilot      48s  add a test for it    │
 │ Your turn (1)                                                                │
-│  ✓ launch-plan       ~/site   Claude Code  6m      The plan is ready.        │
+│  ✓ site main       launch-plan        Claude Code  6m   The plan is ready.   │
 ╰─ ↑↓ choose · enter go to it · ? keys · q quit ───────────────────────────────╯
+╭─ payment-retry ──────────────────────────────────────────────────────────────╮
+│api fix/retry · 3 uncommitted files · ~/api                                   │
+│Recap · 12m ago                                                               │
+│The goal is to retry failed payments; the client is done and tested. Next,    │
+│publish the package.                                                          │
+│──────────────────────────────────────────────────────────────────────────────│
 ```
 
 **Needs you** means a session cannot go on until you answer it; **Your turn** means
-it has finished. A preview of the chosen session's latest prompt and reply is below
-the list, and `Space` and `b` scroll it. `Enter`, or a click on the chosen one, goes
+it has finished. Each session starts with its repo and branch, and a `*` if there are
+uncommitted changes. A repo has the same colour everywhere, though two can share one.
+
+Below the list is where the chosen session had got to: Claude Code's own recap of the
+goal and the next step, then the latest prompt and reply, which `Space` and `b` scroll.
+Claude Code writes a recap when its window has been left for a few minutes, unless that
+is turned off in its `/config`, so new sessions have none and an old one says how many
+prompts it misses. Copilot has no recaps. You are also told if another session is open
+in the same folder, where the two could change files under each other. `Enter`, or a click on the chosen one, goes
 to the session's window. That needs iTerm2, and macOS asks once whether to allow it.
 A Claude Code background session has no window, so it opens in place; `Ctrl-Z` comes
 back.
@@ -113,8 +126,8 @@ It shows every Claude Code session on this computer, however it was started, but
 the Copilot sessions that were started with `gollum`. Each GoLLuM window's status bar
 also says how many other sessions need you.
 
-`gollum browse` lists sessions beside a preview of the chosen one: its latest
-prompts and last reply, or for a search, the match. It starts with the current
+`gollum browse` lists sessions beside a preview of the chosen one: its last recap and
+branch, latest prompts and last reply, or for a search, the match. It starts with the current
 folder and those below it, or with every folder if there is nothing there. In a
 window under 90 columns wide there is no preview.
 
@@ -173,8 +186,8 @@ it in another and plain `gollum` runs Copilot. Both can run at once. To set it
 for you rather than by hand, put the `export` in a project's `.envrc` with
 [direnv](https://direnv.net), or in a terminal profile's start-up command, such
 as iTerm2's Profile → General → Send text at start. Not in `~/.zshrc`, which
-would set it in every window. The status bar shows each window's agent and the
-folder it was launched from. The terminal's title is the name the agent gives the
+would set it in every window. The status bar shows each window's repo, branch,
+uncommitted changes and agent, or its folder if that is not in git. The terminal's title is the name the agent gives the
 session, then the folder.
 
 `XDG_CONFIG_HOME` and `XDG_DATA_HOME` move GoLLuM's own files. Agents' sessions

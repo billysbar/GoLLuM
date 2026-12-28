@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 const (
@@ -53,6 +55,7 @@ type overviewer struct {
 	note    string // about the last key
 	help    bool
 	r       renderer
+	head    []string // above the preview, always in view
 	pv      viewport.Model
 	now     func() time.Time
 }
@@ -140,7 +143,10 @@ func (o *overviewer) listH() int {
 // matters, so it starts there and stays there unless scrolled.
 func (o *overviewer) preview(fresh bool) {
 	stick := fresh || o.pv.AtBottom()
-	o.pv.Width, o.pv.Height = max(o.w-2, 10), max(o.h-o.listH()-2, 1)
+	room := max(o.h-o.listH()-2, 1)
+	o.pv.Width = max(o.w-2, 10)
+	o.head = o.about(o.pv.Width, room/2)
+	o.pv.Height = max(room-len(o.head), 1)
 	if err := o.r.resize(o.pv.Width); err != nil {
 		o.note = oneLine(err.Error())
 		return
@@ -162,6 +168,51 @@ func (o *overviewer) preview(fresh bool) {
 	if stick {
 		o.pv.GotoBottom()
 	}
+}
+
+// about says where the chosen session works and had got to, in at most n lines.
+func (o *overviewer) about(w, n int) []string {
+	s := o.chosen()
+	if s == nil || n < 2 {
+		return nil
+	}
+	at := s.where
+	line := repoStyle(at.name).Render(at.name)
+	if at.branch != "" {
+		line += " " + ansiCut(at.branch, w/2)
+	}
+	switch {
+	case at.changed > 0:
+		line += warn.Render(" · " + plural(at.changed, "uncommitted file"))
+	case at.changed < 0:
+		line += dim.Render(" · changes not known, git was slow")
+	}
+	out := []string{ansiCut(line+dim.Render(" · "+tilde(clean(at.top))), w)}
+	if also := o.sharing(s); also != "" {
+		out = append(out, warn.Render(ansiCut("Also open in this folder: "+also, w)))
+	}
+	if s.recap != "" && len(out)+3 <= n {
+		out = append(out, dim.Render(s.noted))
+		text := strings.Split(ansi.Wrap(s.recap, w, ""), "\n")
+		if room := n - len(out) - 1; len(text) > room {
+			text = text[:room]
+			text[room-1] = ansiCut(text[room-1], w-1) + "…"
+		}
+		out = append(out, text...)
+	}
+	return append(out, border.Render(strings.Repeat("─", w)))[:min(len(out)+1, n)]
+}
+
+// sharing names the other sessions in the same checkout, which can change files
+// under each other. Another worktree is a checkout of its own.
+func (o *overviewer) sharing(s *liveSession) string {
+	var out []string
+	for i := range o.rows {
+		if other := &o.rows[i]; s.where.branch != "" && other.id != s.id && other.where.top == s.where.top {
+			out = append(out, other.title())
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 func (o *overviewer) choose(i int) {
@@ -259,22 +310,15 @@ func (s *liveSession) title() string {
 // when says how long a session has been in its state.
 func (s *liveSession) when(now time.Time) string {
 	d := max(now.Sub(s.since), 0)
-	switch {
-	case s.state == working:
+	if s.state == working {
 		return shortDuration(d)
-	case d < time.Minute:
-		return "now"
-	case d < time.Hour:
-		return fmt.Sprintf("%dm", int(d.Minutes()))
-	case d < 48*time.Hour:
-		return fmt.Sprintf("%dh", int(d.Hours()))
 	}
-	return fmt.Sprintf("%dd", int(d.Hours())/24)
+	return age(d)
 }
 
 func (o *overviewer) listLines(w int) []string {
 	cell := func(s string, n int) string { return pad(ansiCut(s, n), n) + "  " }
-	nameW, dirW := min(w/3, 32), min(w/4, 28)
+	nameW, repoW := min(w/3, 32), min(w/4, 30)
 	count := make([]int, len(liveGroups))
 	for _, s := range o.rows {
 		count[s.state]++
@@ -303,19 +347,11 @@ func (o *overviewer) listLines(w int) []string {
 		case working:
 			icon = warn.Render(spinner(o.now()))
 		}
-		out = append(out, bar+icon+" "+text.Render(cell(s.title(), nameW))+
-			dim.Render(cell(shortDir(s.dir, dirW), dirW)+cell(s.agent.name, 11)+cell(s.when(o.now()), 7))+
-			ansiCut(oneLine(unmark.Replace(s.detail)), max(w-nameW-dirW-30, 0)))
+		out = append(out, bar+icon+" "+cell(repoStyle(s.where.name).Render(s.where.name)+dim.Render(s.where.marks()), repoW)+
+			text.Render(cell(s.title(), nameW))+dim.Render(cell(s.agent.name, 11)+cell(s.when(o.now()), 7))+
+			ansiCut(oneLine(unmark.Replace(s.detail)), max(w-nameW-repoW-30, 0)))
 	}
 	return out
-}
-
-// shortDir drops the start of a path that does not fit, as the end tells more.
-func shortDir(dir string, w int) string {
-	if r := []rune(dir); len(r) > w && w > 1 {
-		return "…" + string(r[len(r)-w+1:])
-	}
-	return dir
 }
 
 func (o *overviewer) View() string {
@@ -353,5 +389,5 @@ func (o *overviewer) View() string {
 		name = s.title()
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, list,
-		box(name, "space/b scroll", strings.Split(o.pv.View(), "\n"), o.w, o.h-h, false))
+		box(name, "space/b scroll", append(slices.Clone(o.head), strings.Split(o.pv.View(), "\n")...), o.w, o.h-h, false))
 }

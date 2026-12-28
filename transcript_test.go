@@ -141,3 +141,26 @@ func TestDiff(t *testing.T) {
 		t.Error("string result should have no diff")
 	}
 }
+
+func TestRecap(t *testing.T) {
+	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	var tr transcript
+	if tr.recapHeading(now) != "" {
+		t.Fatal("there is none yet")
+	}
+	tr.addAll([]byte(`{"type":"user","cwd":"/w","gitBranch":"main","timestamp":"2026-01-02T10:00:00Z","message":{"content":"go"}}
+{"type":"system","subtype":"away_summary","cwd":"/w/tree","gitBranch":"fix","timestamp":"2026-01-02T11:00:00Z","content":"The goal was \u001b[31mspeed.\nNext, ship it. (turn off recaps in /config)"}
+`))
+	if tr.recap.text != "The goal was speed. Next, ship it." || tr.recapHeading(now) != "Recap · 1h ago" {
+		t.Fatalf("%q, %q", tr.recap.text, tr.recapHeading(now))
+	}
+	if tr.cwd != "/w" || tr.dir != "/w/tree" || tr.branch != "fix" || len(tr.current().items) != 0 {
+		t.Fatalf("%+v", tr)
+	}
+	tr.addAll([]byte(`{"type":"user","cwd":"/w","gitBranch":"HEAD","timestamp":"2026-01-02T11:30:00Z","message":{"content":"more"}}
+{"type":"system","subtype":"away_summary","timestamp":"2026-01-02T11:40:00Z","content":""}
+`))
+	if got := tr.recapHeading(now); got != "Recap · 1h ago, before the last prompt" || tr.branch != "" {
+		t.Fatalf("%q, on %q", got, tr.branch)
+	}
+}

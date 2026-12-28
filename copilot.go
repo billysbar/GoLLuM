@@ -42,7 +42,8 @@ func (t *transcript) addCopilot(r record) bool {
 			Message string `json:"message"`
 		} `json:"error"`
 		Context struct {
-			CWD string `json:"cwd"`
+			CWD    string `json:"cwd"`
+			Branch string `json:"branch"`
 		} `json:"context"`
 	}
 	if json.Unmarshal(r.Data, &d) != nil || d.ParentCall != "" {
@@ -52,6 +53,9 @@ func (t *transcript) addCopilot(r record) bool {
 	case "session.start", "session.resume":
 		if t.cwd == "" {
 			t.cwd = clean(d.Context.CWD)
+		}
+		if d.Context.CWD != "" {
+			t.dir, t.branch = d.Context.CWD, clean(d.Context.Branch)
 		}
 	case "user.message":
 		if d.Source != "" && d.Source != "user" {
