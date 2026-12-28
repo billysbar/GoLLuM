@@ -140,16 +140,17 @@ type itemRef struct{ turn, item int }
 // transcript incrementally reads a session file. The format is internal to
 // each agent, so anything unrecognised is skipped rather than treated as an error.
 type transcript struct {
-	path   string
-	offset int64
-	title  string
-	cwd    string // where it started
-	dir    string // where it was last
-	branch string // the last one recorded
-	recap  recap
-	turns  []turn
-	calls  map[string]itemRef
-	asks   []ask // Copilot only: permission questions nobody has answered
+	path     string
+	offset   int64
+	title    string
+	cwd      string // where it started
+	dir      string // where it was last
+	branch   string // the last one recorded
+	scripted bool   // Claude Code was run by a program, not in a terminal
+	recap    recap
+	turns    []turn
+	calls    map[string]itemRef
+	asks     []ask // Copilot only: permission questions nobody has answered
 }
 
 type ask struct{ id, what string }
@@ -228,6 +229,7 @@ type record struct {
 	Timestamp  time.Time       `json:"timestamp"`
 	CWD        string          `json:"cwd"`
 	Branch     string          `json:"gitBranch"`
+	Entry      string          `json:"entrypoint"`
 	Content    json.RawMessage `json:"content"`
 	Title      string          `json:"aiTitle"`
 	AgentID    string          `json:"agentId"` // Copilot
@@ -273,6 +275,9 @@ func (t *transcript) add(line []byte) bool {
 		if t.branch == "HEAD" { // not on one
 			t.branch = ""
 		}
+	}
+	if r.Entry != "" {
+		t.scripted = strings.HasPrefix(r.Entry, "sdk")
 	}
 	switch r.Type {
 	case "ai-title":

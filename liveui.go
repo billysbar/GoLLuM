@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -23,6 +25,7 @@ const (
 var liveKeys = []keyHelp{
 	{"↑ ↓", "choose a session"},
 	{"Enter", "go to its window, or click it again"},
+	{"", "a closed one is resumed instead"},
 	{"n", "write yourself a note on it; empty removes it"},
 	{"Space b", "scroll the preview"},
 	{"q", "quit"},
@@ -36,6 +39,9 @@ type looked struct {
 	err      error
 }
 
+// foundPast brings the sessions closed lately.
+type foundPast struct{ sessions []liveSession }
+
 type wentThere struct {
 	name string
 	here bool // it was shown in place of the overview, and has been left again
@@ -46,9 +52,14 @@ type wentThere struct {
 type overviewer struct {
 	ctx     context.Context
 	watch   watcher
+	past    pastFinder
+	closed  []liveSession   // found last
+	without map[string]bool // sessions that were open then
+	finding bool
 	w, h    int
-	rows    []liveSession
-	list    []listLine // turn is an index into rows
+	open    []liveSession
+	rows    []liveSession // the open ones, then closed ones
+	list    []listLine    // turn is an index into rows
 	sel     int
 	top     int
 	own     string // session of the window this is shown over, if any
@@ -59,6 +70,7 @@ type overviewer struct {
 	lookAt  time.Time
 	problem string // with the last look
 	note    string // about the last key
+	told    string // likewise, but good news
 	help    bool
 	writing noteEditor
 	r       renderer
@@ -118,10 +130,18 @@ func (o *overviewer) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			o.problem = oneLine(msg.err.Error())
 		}
-		o.show(msg.sessions)
+		o.open = msg.sessions
+		o.show()
 		o.ready = true
+		return o, o.findPast()
+	case foundPast:
+		o.finding, o.closed = false, msg.sessions
+		o.show()
 	case wentThere:
 		o.note = ""
+		if msg.here {
+			o.without = nil // it may have been resumed and closed again
+		}
 		if msg.err != nil {
 			o.note = "cannot go to " + msg.name + ": " + oneLine(msg.err.Error())
 		} else if o.popup && !msg.here {
@@ -138,8 +158,28 @@ func (o *overviewer) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return o, nil
 }
 
+// findPast looks for closed sessions, which can take a second. That is needed only
+// at the start and when a session has been opened or closed.
+func (o *overviewer) findPast() tea.Cmd {
+	open := map[string]bool{}
+	for _, s := range o.open {
+		open[s.id] = true
+	}
+	if o.finding || o.problem != "" || o.without != nil && maps.Equal(open, o.without) {
+		return nil
+	}
+	o.finding, o.without = true, open
+	return func() tea.Msg { return foundPast{o.past.find(o.ctx, open, o.now())} }
+}
+
 // show replaces the list, keeping the same session chosen wherever it moved to.
-func (o *overviewer) show(rows []liveSession) {
+func (o *overviewer) show() {
+	rows := slices.Clone(o.open)
+	for _, s := range o.closed {
+		if !slices.ContainsFunc(o.open, func(is liveSession) bool { return is.id == s.id }) {
+			rows = append(rows, s)
+		}
+	}
 	was, first := o.chosen(), !o.ready
 	o.rows, o.list = rows, o.list[:0]
 	o.sel = max(min(o.sel, len(rows)-1), 0)
@@ -254,7 +294,7 @@ func (o *overviewer) about(w, n int) []string {
 func (o *overviewer) sharing(s *liveSession) string {
 	var out []string
 	for i := range o.rows {
-		if other := &o.rows[i]; s.where.branch != "" && other.id != s.id && other.where.top == s.where.top {
+		if other := &o.rows[i]; s.where.branch != "" && other.id != s.id && other.state != closed && s.state != closed && other.where.top == s.where.top {
 			out = append(out, other.title())
 		}
 	}
@@ -283,7 +323,7 @@ func (o *overviewer) key(msg tea.KeyMsg) tea.Cmd {
 		}
 		return nil
 	}
-	o.note = ""
+	o.note, o.told = "", ""
 	if o.popup && (msg.Type == tea.KeyEsc || msg.String() == o.toggle) {
 		return tea.Quit
 	}
@@ -324,15 +364,17 @@ func (o *overviewer) keepNote() {
 		return
 	}
 	o.writing, o.note = noteEditor{}, ""
-	for i := range o.rows {
-		if o.rows[i].id == id {
-			o.rows[i].note = n
+	for _, rows := range [][]liveSession{o.open, o.closed} {
+		for i := range rows {
+			if rows[i].id == id {
+				rows[i].note = n
+			}
 		}
 	}
 	if o.popup && id == o.own {
 		_ = showNote(n.Text) // else the window itself does so shortly
 	}
-	o.preview(false)
+	o.show()
 }
 
 func (o *overviewer) mouse(msg tea.MouseMsg) tea.Cmd {
@@ -379,12 +421,45 @@ func (o *overviewer) enter() tea.Cmd {
 	if o.popup && to.id == o.own {
 		return tea.Quit
 	}
+	if to.state == closed {
+		return o.resume(to)
+	}
 	if to.job != "" {
 		return tea.ExecProcess(exec.Command(claude.bin, "attach", to.job), func(err error) tea.Msg {
 			return wentThere{to.title(), true, err}
 		})
 	}
 	return func() tea.Msg { return wentThere{to.title(), false, to.goThere(o.ctx)} }
+}
+
+// resume continues a closed session here. Over a window there is no good place for
+// it, so then it only copies the command.
+func (o *overviewer) resume(s liveSession) tea.Cmd {
+	if fi, err := os.Stat(s.home); err != nil || !fi.IsDir() {
+		o.note = "cannot resume: its folder is gone: " + tilde(clean(s.home))
+		return nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		o.note = "cannot resume: " + oneLine(err.Error())
+		return nil
+	}
+	if o.popup {
+		name := shellQuote(exe)
+		if found, err := exec.LookPath("gollum"); err == nil && found == exe {
+			name = "gollum"
+		}
+		if err := clipboard.WriteAll(s.resumeCommand(name)); err != nil {
+			o.note = "copy failed: " + oneLine(err.Error())
+			return nil
+		}
+		o.told = "copied the command: paste it in a new tab to resume"
+		return nil
+	}
+	c := exec.Command(exe, s.agent.bin, "--resume="+s.id)
+	// Agents look sessions up by folder. PWD goes too, as programs trust it.
+	c.Dir, c.Env = s.home, append(os.Environ(), "PWD="+s.home)
+	return tea.ExecProcess(c, func(err error) tea.Msg { return wentThere{s.title(), true, err} })
 }
 
 func (s *liveSession) title() string {
@@ -442,6 +517,8 @@ func (o *overviewer) listLines(w int) []string {
 			icon = warn.Render("!")
 		case working:
 			icon = warn.Render(spinner(o.now()))
+		case closed:
+			icon = dim.Render("·")
 		}
 		out = append(out, bar+icon+" "+cell(repoStyle(s.where.name).Render(s.where.name)+dim.Render(s.where.marks()), repoW)+
 			text.Render(cell(s.title(), nameW))+dim.Render(cell(s.agent.name, 11)+cell(s.when(o.now()), 7))+
@@ -470,6 +547,15 @@ func (o *overviewer) View() string {
 	if s := o.chosen(); s != nil && s.job != "" {
 		hint = "↑↓ choose · enter open it here, ctrl+z to come back · ? keys · q quit"
 	}
+	if s := o.chosen(); s != nil && s.state == closed {
+		hint = strings.Replace(hint, "go to it", "resume it here", 1)
+		if o.popup {
+			hint = strings.Replace(hint, "resume it here", "copy the command to resume it", 1)
+		}
+	}
+	if o.told != "" {
+		hint = good.Render(o.told)
+	}
 	if o.problem != "" {
 		hint = bad.Render(o.problem)
 	}
@@ -479,7 +565,7 @@ func (o *overviewer) View() string {
 	if o.writing.id != "" && o.note == "" {
 		hint = o.writing.line(o.w - 6)
 	}
-	list := box(fmt.Sprintf("Open sessions (%d)", len(o.rows)), hint, lines, o.w, h, true)
+	list := box(fmt.Sprintf("Open sessions (%d)", len(o.open)), hint, lines, o.w, h, true)
 	if h == o.h {
 		return list
 	}

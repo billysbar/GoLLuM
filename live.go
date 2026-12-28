@@ -23,9 +23,10 @@ const (
 	needsYou liveState = iota // it cannot go on without an answer
 	working
 	yourTurn // it has finished
+	closed   // it is not open any more
 )
 
-var liveGroups = []string{"Needs you", "Working", "Your turn"}
+var liveGroups = []string{"Needs you", "Working", "Your turn", "Recently closed"}
 
 // liveSession is a session open right now, in any window or in the background.
 type liveSession struct {
@@ -43,6 +44,7 @@ type liveSession struct {
 	dirs   []string // it may be working in, best first
 	pid    int
 	job    string // set for a background session, which has no window
+	home   string // folder to resume it in, set for a closed one
 	tty    string // terminal it is shown in, if that is known already
 }
 

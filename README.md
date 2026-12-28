@@ -43,7 +43,7 @@ go build -o gollum .     # then put it somewhere on your PATH
 | `gollum [args...]` | Start Claude Code with its history on `F2`; arguments are passed on |
 | `gollum copilot [args...]` | The same for Copilot CLI |
 | `gollum claude [args...]` | Claude Code, whatever the default |
-| `gollum live` | Every open session, those that need you first |
+| `gollum live` | Every open session, those that need you first, then recently closed ones |
 | `gollum browse`, `gollum copilot browse` | Browse, search and resume archived sessions |
 | `gollum sync`, `gollum copilot sync` | Update the archive now |
 | `gollum view <file.jsonl>` | Open one session file |
@@ -102,7 +102,7 @@ the same in a window of its own:
 │  ⠹ shop main       add a test for it  Copilot      48s  add a test for it    │
 │ Your turn (1)                                                                │
 │  ✓ site main       launch-plan        Claude Code  6m   The plan is ready.   │
-╰─ ↑↓ choose · enter go to it · ? keys · q quit ───────────────────────────────╯
+╰─ ↑↓ choose · enter go to it · n note · ? keys · q quit ──────────────────────╯
 ╭─ payment-retry ──────────────────────────────────────────────────────────────╮
 │api fix/retry · 3 uncommitted files · ~/api                                   │
 │Recap · 12m ago                                                               │
@@ -129,7 +129,11 @@ shows in the list, in `gollum browse` and in that window's status bar until you 
 and macOS asks once whether to allow it. A Claude Code background session has no
 window, so it opens in place; `Ctrl-Z` comes back.
 
-It shows every Claude Code session on this computer, however it was started, but only
+**Recently closed** lists up to ten sessions of either agent from the last seven days, so
+you can pick up where you left off. `Enter` resumes one in place and comes back to the
+list when it ends. In the `F7` list it copies the command to resume it, for a new tab.
+
+The open ones are every Claude Code session on this computer, however it was started, but only
 the Copilot sessions that were started with `gollum`. Each GoLLuM window's status bar
 also says how many other sessions need you.
 
