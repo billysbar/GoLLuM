@@ -56,6 +56,7 @@ These keys work anywhere:
 | `F2` | Open the history and move to it, or go back to the agent and close it |
 | `F3` | Zoom the current pane |
 | `F4` | Show or hide the history while staying in the agent |
+| `F7`, or click the left of the status bar | Every open session, over this window |
 | Click | Move to that pane, leaving the history open |
 | `Ctrl-C` twice | Exit |
 | `F5` / `F6`, or drag | Resize, showing the history if it is hidden; the size is remembered |
@@ -89,7 +90,9 @@ is still working.
 Dimmed italic text in the output is Claude Code's own summary, shown where it
 did not save the full text. `y` leaves it out.
 
-`gollum live` is for a window of its own, when several sessions are open:
+`F7` shows every open session over the window you are in, starting at one that needs
+you. `Enter` goes to a session and `Esc` or `F7` closes the list. `gollum live` shows
+the same in a window of its own:
 
 ```
 ╭─ Open sessions (3) ──────────────────────────────────────────────────────────╮
@@ -160,7 +163,7 @@ Optional, in `~/.config/gollum/config.json`:
 {
   "archive": true,
   "split": false,
-  "keys": { "switch": "F2", "zoom": "F3", "hide": "F4", "shrink": "F5", "grow": "F6" }
+  "keys": { "switch": "F2", "zoom": "F3", "hide": "F4", "shrink": "F5", "grow": "F6", "live": "F7" }
 }
 ```
 

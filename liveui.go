@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -36,6 +37,7 @@ type looked struct {
 
 type wentThere struct {
 	name string
+	here bool // it was shown in place of the overview, and has been left again
 	err  error
 }
 
@@ -48,6 +50,9 @@ type overviewer struct {
 	list    []listLine // turn is an index into rows
 	sel     int
 	top     int
+	own     string // session of the window this is shown over, if any
+	popup   bool   // shown over a window, so it closes once it has been used
+	toggle  string // the key that opened it, which closes it too
 	ready   bool
 	looking bool
 	lookAt  time.Time
@@ -64,6 +69,27 @@ func runLive() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	return runProgram(newOverviewer(ctx, terminalStyle()))
+}
+
+// runLivePopup shows the overview over the window that has this state file.
+func runLivePopup(state string) error {
+	conf, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	o := newOverviewer(ctx, terminalStyle())
+	o.popup, o.toggle = true, teaKey(conf.Keys.Live)
+	if path, err := os.ReadFile(state); err == nil { // else nothing has been started yet
+		o.own = sessionID(string(path))
+	}
+	return runProgram(o)
+}
+
+// teaKey is what Bubble Tea calls a key that has a tmux name.
+func teaKey(k string) string {
+	return strings.ToLower(strings.NewReplacer("C-", "ctrl+", "M-", "alt+", "S-", "shift+").Replace(k))
 }
 
 func newOverviewer(ctx context.Context, style string) *overviewer {
@@ -86,15 +112,18 @@ func (o *overviewer) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return looked{rows, err}
 		})
 	case looked:
-		o.looking, o.ready, o.lookAt, o.problem = false, true, o.now(), ""
+		o.looking, o.lookAt, o.problem = false, o.now(), ""
 		if msg.err != nil {
 			o.problem = oneLine(msg.err.Error())
 		}
 		o.show(msg.sessions)
+		o.ready = true
 	case wentThere:
 		o.note = ""
 		if msg.err != nil {
 			o.note = "cannot go to " + msg.name + ": " + oneLine(msg.err.Error())
+		} else if o.popup && !msg.here {
+			return o, tea.Quit
 		}
 	case tea.WindowSizeMsg:
 		o.w, o.h = msg.Width, msg.Height
@@ -109,7 +138,7 @@ func (o *overviewer) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // show replaces the list, keeping the same session chosen wherever it moved to.
 func (o *overviewer) show(rows []liveSession) {
-	was := o.chosen()
+	was, first := o.chosen(), !o.ready
 	o.rows, o.list = rows, o.list[:0]
 	o.sel = max(min(o.sel, len(rows)-1), 0)
 	for i, s := range rows {
@@ -121,8 +150,20 @@ func (o *overviewer) show(rows []liveSession) {
 		}
 		o.list = append(o.list, listLine{i, true})
 	}
+	if first && was == nil {
+		o.sel = o.opening()
+	}
 	now := o.chosen()
 	o.preview(was == nil || now == nil || was.id != now.id)
+}
+
+// opening is the session to begin with: one that needs you, or else the one whose
+// window this is over.
+func (o *overviewer) opening() int {
+	if len(o.rows) > 0 && o.rows[0].state == needsYou && o.rows[0].id != o.own {
+		return 0
+	}
+	return max(slices.IndexFunc(o.rows, func(s liveSession) bool { return s.id == o.own }), 0)
 }
 
 func (o *overviewer) chosen() *liveSession {
@@ -231,6 +272,9 @@ func (o *overviewer) key(msg tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 	o.note = ""
+	if o.popup && (msg.Type == tea.KeyEsc || msg.String() == o.toggle) {
+		return tea.Quit
+	}
 	switch msg.String() {
 	case "q":
 		return tea.Quit
@@ -292,12 +336,15 @@ func (o *overviewer) enter() tea.Cmd {
 		return nil
 	}
 	to := *s
+	if o.popup && to.id == o.own {
+		return tea.Quit
+	}
 	if to.job != "" {
 		return tea.ExecProcess(exec.Command(claude.bin, "attach", to.job), func(err error) tea.Msg {
-			return wentThere{to.title(), err}
+			return wentThere{to.title(), true, err}
 		})
 	}
-	return func() tea.Msg { return wentThere{to.title(), to.goThere(o.ctx)} }
+	return func() tea.Msg { return wentThere{to.title(), false, to.goThere(o.ctx)} }
 }
 
 func (s *liveSession) title() string {

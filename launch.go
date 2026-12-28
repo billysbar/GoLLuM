@@ -30,12 +30,12 @@ func tmuxConf(a *agent, c config) string {
 	k := c.Keys
 	change := `if -F "#{pane_index}" "select-pane -t :.0" "select-pane -t :.1 ; resize-pane -Z"`
 	zoomed := "#{&&:#{window_zoomed_flag},#{==:#{pane_index},0}}"
-	hints := fmt.Sprintf("#{?pane_index,%[1]s history · %[3]s #{?window_zoomed_flag,show beside,hide history},%[1]s back to agent · %[2]s zoom · %[4]s/%[5]s resize}",
-		k.Switch, k.Zoom, k.Hide, k.Shrink, k.Grow)
+	hints := fmt.Sprintf("#{?pane_index,%[1]s history · %[3]s #{?window_zoomed_flag,show beside,hide history},%[1]s back to agent · %[2]s zoom · %[4]s/%[5]s resize} · %[6]s sessions",
+		k.Switch, k.Zoom, k.Hide, k.Shrink, k.Grow, k.Live)
 	if c.Split {
 		change, zoomed = "select-pane -t :.+", "window_zoomed_flag"
-		hints = fmt.Sprintf("%s switch · %s zoom · %s hide history · %s/%s resize",
-			k.Switch, k.Zoom, k.Hide, k.Shrink, k.Grow)
+		hints = fmt.Sprintf("%s switch · %s zoom · %s hide history · %s/%s resize · %s sessions",
+			k.Switch, k.Zoom, k.Hide, k.Shrink, k.Grow, k.Live)
 	}
 	return fmt.Sprintf(`
 set -g default-terminal "tmux-256color"
@@ -140,6 +140,14 @@ func launch(a *agent, args []string) error {
 		// Shown until the viewer finds the repo.
 		// Doubled so that #[...] in a name is not read as a style.
 		if _, err := output("set-option", "-g", "@dir", strings.ReplaceAll(tilde(cwd), "#", "##")); err != nil {
+			return err
+		}
+	}
+	// The overview of every session, over this window. Set here rather than in the
+	// file, which would need the command quoted a second time.
+	for _, on := range []string{conf.Keys.Live, "MouseDown1StatusLeft"} {
+		if _, err := output("bind-key", "-n", on, "display-popup", "-E", "-B", "-w", "95%", "-h", "90%",
+			shellQuote(exe)+" _live "+shellQuote(state)); err != nil {
 			return err
 		}
 	}

@@ -78,6 +78,11 @@ func run(args []string) error {
 			return errors.New("_view needs a state file")
 		}
 		return runViewer("", args[1])
+	case "_live": // internal: the overview, over a window
+		if len(args) != 2 {
+			return errors.New("_live needs a state file")
+		}
+		return runLivePopup(args[1])
 	case "_hook": // internal: tells the top pane which session is open
 		if len(args) != 3 {
 			return errors.New("_hook needs an agent and a state file")

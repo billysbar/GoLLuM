@@ -273,3 +273,52 @@ func TestLiveScreen(t *testing.T) {
 		o.problem = ""
 	}
 }
+
+func TestLivePopup(t *testing.T) {
+	quits := func(cmd tea.Cmd) bool {
+		if cmd == nil {
+			return false
+		}
+		_, ok := cmd().(tea.QuitMsg)
+		return ok
+	}
+	open := func(rows ...liveSession) *overviewer {
+		o := newOverviewer(context.Background(), "dark")
+		o.popup, o.toggle, o.own = true, teaKey("F7"), "own"
+		o.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+		o.Update(looked{sessions: rows})
+		return o
+	}
+	own, busy := liveSession{id: "own", agent: claude, state: yourTurn}, liveSession{id: "busy", agent: claude, state: working}
+	asks := liveSession{id: "asks", agent: claude, state: needsYou}
+	for _, tc := range []struct {
+		want string
+		rows []liveSession
+	}{{"own", []liveSession{busy, own}}, {"asks", []liveSession{asks, busy, own}}, {"busy", []liveSession{busy}}} {
+		if got := open(tc.rows...).chosen().id; got != tc.want {
+			t.Errorf("began at %s, want %s", got, tc.want)
+		}
+	}
+	o := open(busy, own)
+	o.Update(looked{sessions: []liveSession{asks, busy, own}})
+	if o.chosen().id != "own" {
+		t.Error("the choice must not jump once it is shown")
+	}
+	if !quits(o.key(tea.KeyMsg{Type: tea.KeyEnter})) || !quits(o.key(tea.KeyMsg{Type: tea.KeyEsc})) || !quits(o.key(tea.KeyMsg{Type: tea.KeyF7})) {
+		t.Error("its own session, Esc and the key that opened it should all close it")
+	}
+	for _, tc := range []struct {
+		msg   wentThere
+		popup bool
+		want  bool
+	}{{wentThere{name: "x"}, true, true}, {wentThere{name: "x"}, false, false}, {wentThere{name: "x", here: true}, true, false},
+		{wentThere{name: "x", err: context.Canceled}, true, false}} {
+		o.popup = tc.popup
+		if _, cmd := o.Update(tc.msg); quits(cmd) != tc.want {
+			t.Errorf("%+v over a window %v: closed %v", tc.msg, tc.popup, !tc.want)
+		}
+	}
+	if got := teaKey("C-M-x"); got != "ctrl+alt+x" {
+		t.Error(got)
+	}
+}

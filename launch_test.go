@@ -73,19 +73,19 @@ func TestConfig(t *testing.T) {
 
 func TestSwitchKeyFollowsLayout(t *testing.T) {
 	var c config
-	c.Keys.Switch, c.Keys.Zoom, c.Keys.Hide, c.Keys.Shrink, c.Keys.Grow = "M-h", "F3", "M-x", "F5", "F6"
+	c.Keys.Switch, c.Keys.Zoom, c.Keys.Hide, c.Keys.Shrink, c.Keys.Grow, c.Keys.Live = "M-h", "F3", "M-x", "F5", "F6", "F9"
 	for _, tc := range []struct {
 		split bool
 		want  []string
 	}{
 		{false, []string{
 			`bind -n M-h if -F "#{pane_index}" "select-pane -t :.0" "select-pane -t :.1 ; resize-pane -Z"`,
-			"#{?pane_index,M-h history · M-x #{?window_zoomed_flag,show beside,hide history},M-h back to agent · F3 zoom · F5/F6 resize}",
+			"#{?pane_index,M-h history · M-x #{?window_zoomed_flag,show beside,hide history},M-h back to agent · F3 zoom · F5/F6 resize} · F9 sessions",
 			"#{?#{&&:#{window_zoomed_flag},#{==:#{pane_index},0}}, (zoomed),}",
 		}},
 		{true, []string{
 			"bind -n M-h select-pane -t :.+\n",
-			"M-h switch · F3 zoom · M-x hide history · F5/F6 resize",
+			"M-h switch · F3 zoom · M-x hide history · F5/F6 resize · F9 sessions",
 			"#{?window_zoomed_flag, (zoomed),}",
 		}},
 	} {

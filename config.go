@@ -21,6 +21,7 @@ type config struct {
 		Hide   string `json:"hide"`
 		Shrink string `json:"shrink"`
 		Grow   string `json:"grow"`
+		Live   string `json:"live"`
 	} `json:"keys"`
 }
 
@@ -29,7 +30,7 @@ var bindable = regexp.MustCompile(`^(F([1-9]|1[0-2])|([CMS]-)+([A-Za-z0-9]|F([1-
 
 func loadConfig() (config, error) {
 	c := config{Archive: true}
-	c.Keys.Switch, c.Keys.Zoom, c.Keys.Hide, c.Keys.Shrink, c.Keys.Grow = "F2", "F3", "F4", "F5", "F6"
+	c.Keys.Switch, c.Keys.Zoom, c.Keys.Hide, c.Keys.Shrink, c.Keys.Grow, c.Keys.Live = "F2", "F3", "F4", "F5", "F6", "F7"
 	path, err := xdgPath("XDG_CONFIG_HOME", ".config", "config.json")
 	if err != nil {
 		return c, err
@@ -47,7 +48,7 @@ func loadConfig() (config, error) {
 		return c, fmt.Errorf("%s: %w", path, err)
 	}
 	seen := map[string]bool{}
-	for _, k := range []string{c.Keys.Switch, c.Keys.Zoom, c.Keys.Hide, c.Keys.Shrink, c.Keys.Grow} {
+	for _, k := range []string{c.Keys.Switch, c.Keys.Zoom, c.Keys.Hide, c.Keys.Shrink, c.Keys.Grow, c.Keys.Live} {
 		if !bindable.MatchString(k) {
 			return c, fmt.Errorf("%s: %q is not a usable key; try F2, M-h or C-Up", path, k)
 		}
