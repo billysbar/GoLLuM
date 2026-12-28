@@ -66,7 +66,7 @@ These keys work anywhere:
 |---|---|
 | `F2` | Open the history and move to it, or go back to the agent and close it |
 | `F3` | Zoom the current pane |
-| `F4` | Show or hide the history while staying in the agent |
+| `F4` | Split view: see the history above while you go on typing to the agent. Again for the full window |
 | `F7`, or click the left of the status bar | Every open session, over this window |
 | Click | Move to that pane, leaving the history open |
 | `Ctrl-C` twice | Exit |

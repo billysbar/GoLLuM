@@ -80,7 +80,7 @@ func TestSwitchKeyFollowsLayout(t *testing.T) {
 	}{
 		{false, []string{
 			`bind -n M-h if -F "#{pane_index}" "select-pane -t :.0" "select-pane -t :.1 ; resize-pane -Z"`,
-			"#{?pane_index,M-h history · M-x #{?window_zoomed_flag,show beside,hide history},M-h back to agent · F3 zoom · F5/F6 resize} · F9 sessions",
+			"#{?pane_index,M-h history · M-x #{?window_zoomed_flag,split view,full window},M-h back to agent · F3 zoom · F5/F6 resize} · F9 sessions",
 			"#{?#{&&:#{window_zoomed_flag},#{==:#{pane_index},0}}, (zoomed),}",
 		}},
 		{true, []string{

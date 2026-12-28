@@ -27,9 +27,9 @@ Use
     gollum --help        everything else
 
   F7 lists every open session, with its repo and where it had got to.
-  F2 opens the history and closes it again, F4 shows or hides it while you stay in
-  the agent, and Ctrl-C twice exits. To keep the history open above the agent, put
-  {"split": true} in ~/.config/gollum/config.json.
+  F2 opens the history and closes it again. F4 shows it above while you go on typing
+  to the agent. Ctrl-C twice exits. To always keep the history open above the agent,
+  put {"split": true} in ~/.config/gollum/config.json.
 
 Your data
   GoLLuM makes no network requests of its own. It archives full transcripts,
