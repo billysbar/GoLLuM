@@ -1,21 +1,22 @@
-GoLLuM for macOS (Apple Silicon)
+GoLLuM for macOS and Linux
 
 GoLLuM is Go + LLM: remember where you were in every AI coding session. It works
 with Claude Code and GitHub Copilot CLI, and keeps a searchable archive of both.
 
 You need
-  - a Mac with an M-series chip
-  - tmux 3.5 or later:  brew install tmux
+  - tmux 3.5 or later (on a Mac: brew install tmux) and git
   - Claude Code or GitHub Copilot CLI, installed and signed in
 
 Install
-  The binary is not signed with an Apple developer certificate, so macOS blocks
-  a downloaded copy until you clear its quarantine flag. In Terminal, from this
-  folder:
+  In a terminal, from this folder:
 
-    xattr -d com.apple.quarantine gollum
     sudo mkdir -p /usr/local/bin
     sudo mv gollum /usr/local/bin/
+
+  On a Mac, do this first. The binary is not signed with an Apple developer
+  certificate, so macOS blocks a downloaded copy until you clear its quarantine flag:
+
+    xattr -d com.apple.quarantine gollum
 
   "No such xattr" just means there was nothing to clear.
 

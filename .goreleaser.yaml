@@ -1,0 +1,70 @@
+version: 2
+
+project_name: gollum # the command; it starts the names of the downloads
+
+before:
+  hooks:
+    - ./notices.sh build/THIRD_PARTY_LICENSES.txt
+
+builds:
+  - main: .
+    binary: gollum
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    wrap_in_directory: true
+    files:
+      - LICENSE
+      - INSTALL.txt
+      - src: build/THIRD_PARTY_LICENSES.txt
+        strip_parent: true
+
+checksum:
+  name_template: checksums.txt
+
+# The release workflow publishes the draft once the files are attested. A tag
+# like v1.0.0-rc.1 makes a pre-release.
+release:
+  draft: true
+  replace_existing_draft: true
+  prerelease: auto
+  header: |
+    Go + LLM: remember where you were in every AI coding session.
+
+    `brew install --cask billysbar/tap/gollum`, or download a file below and follow
+    the `INSTALL.txt` in it.
+
+changelog:
+  sort: asc
+
+# The Homebrew cask, for: brew install --cask billysbar/tap/gollum
+# GoReleaser only writes the file. The release workflow adds it to the
+# billysbar/homebrew-tap repository once the release is published, because the
+# downloads don't work before that.
+homebrew_casks:
+  - name: gollum
+    repository:
+      owner: billysbar
+      name: homebrew-tap
+    skip_upload: true
+    homepage: https://github.com/billysbar/GoLLuM
+    description: Remember where you were in every AI coding session
+    license: MIT
+    dependencies:
+      - formula: tmux
+    # The binary isn't notarised, so macOS would refuse to run it.
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/gollum"]
+          end

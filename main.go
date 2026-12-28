@@ -3,11 +3,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime/debug"
 	"strings"
 )
 
@@ -23,9 +25,22 @@ gollum copilot browse
 gollum copilot sync
 
 gollum view <file.jsonl>    open one session file from either
+gollum --version            the version of GoLLuM, not of the agent
 
 Set GOLLUM_AGENT=copilot to make Copilot the default; "gollum claude ..."
 then picks Claude Code.`
+
+// version is set when a release is built.
+var version string
+
+// versionLine falls back to the commit, which Go records in other builds.
+func versionLine() string {
+	v := version
+	if info, ok := debug.ReadBuildInfo(); v == "" && ok {
+		v = info.Main.Version
+	}
+	return "gollum " + cmp.Or(v, "(unknown version)")
+}
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -66,6 +81,9 @@ func run(args []string) error {
 	switch args[0] {
 	case "-h", "--help", "help":
 		fmt.Println(usage)
+		return nil
+	case "--version":
+		fmt.Println(versionLine())
 		return nil
 	case "live":
 		if len(args) != 1 {

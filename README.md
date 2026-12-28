@@ -33,16 +33,21 @@ asks no model anything.
 
 ## Install
 
-Needs Go 1.27+, [tmux](https://github.com/tmux/tmux) 3.5+, git and at least one of
-the two agents.
-
 ```sh
-brew install tmux
-git clone https://github.com/billysbar/GoLLuM.git && cd GoLLuM
-go build -o gollum .     # then put it somewhere on your PATH
+brew install --cask billysbar/tap/gollum
 ```
 
-Then run `gollum` where you would have run `claude`, or `gollum copilot` for Copilot.
+This works on macOS and Linux, and installs [tmux](https://github.com/tmux/tmux) too. You
+also need git and at least one of the two agents. Then run `gollum` where you would have
+run `claude`, or `gollum copilot` for Copilot.
+
+Without Homebrew, install tmux 3.5+, then either:
+
+- **Download it** from the [Releases page](https://github.com/billysbar/GoLLuM/releases)
+  and follow the `INSTALL.txt` inside. To check first that GitHub built the file from this
+  repository: `gh attestation verify gollum_*.tar.gz --repo billysbar/GoLLuM`
+- **Build it** with Go 1.27+: `git clone https://github.com/billysbar/GoLLuM.git`, then
+  `go build -o gollum .` in that folder, and put `gollum` somewhere on your `PATH`.
 
 The [Gollum wiki](https://github.com/gollum/gollum) also installs a command called
 `gollum`. If you have both, build this one under another name.
@@ -58,7 +63,7 @@ The [Gollum wiki](https://github.com/gollum/gollum) also installs a command call
 | `gollum browse`, `gollum copilot browse` | Browse, search and resume archived sessions |
 | `gollum sync`, `gollum copilot sync` | Update the archive now |
 | `gollum view <file.jsonl>` | Open one session file |
-| `gollum --help` | List these commands |
+| `gollum --help`, `gollum --version` | List these commands, or say which version this is |
 
 These keys work anywhere:
 
@@ -248,15 +253,24 @@ gofmt -l . && go vet ./... && go test -race ./...
 [VHS](https://github.com/charmbracelet/vhs), a short real Claude Code session and made-up
 ones for the list.
 
-## Share a binary
+## Release
+
+Tag the commit and push the tag:
 
 ```sh
-./release.sh
+git tag v1.2.3 && git push origin v1.2.3
 ```
 
-This writes `dist/gollum-macos-arm64.zip` for Apple Silicon Macs: the binary,
-install steps and licences, but no source. It is not signed by Apple, so
-recipients clear a quarantine flag once, as `INSTALL.txt` explains.
+The `release` workflow runs the tests, builds for macOS and Linux, signs a
+[build attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations),
+publishes the release and adds it to
+[billysbar/homebrew-tap](https://github.com/billysbar/homebrew-tap). If a step fails before
+publishing, the release stays a draft. A tag like `v1.2.3-rc.1` makes a pre-release, which
+Homebrew does not get.
+
+It needs the repository to be public, and a `HOMEBREW_TAP_GITHUB_TOKEN` secret: a
+fine-grained token with *Contents: Read and write* on the tap only. If the token has
+expired, replace it and re-run the `homebrew` job.
 
 ## Licence
 

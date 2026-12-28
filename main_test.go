@@ -61,3 +61,15 @@ func TestTrailingAgent(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionLine(t *testing.T) {
+	defer func(v string) { version = v }(version)
+	version = "1.2.3"
+	if got := versionLine(); got != "gollum 1.2.3" {
+		t.Errorf("release build: %q", got)
+	}
+	version = ""
+	if got := versionLine(); got == "gollum " {
+		t.Error("another build says nothing")
+	}
+}
