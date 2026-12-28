@@ -1,40 +1,51 @@
 # GoLLuM
 
-*It keeps every prompt. Its precious.*
+**Go + LLM: remember where you were in every AI coding session.**
 
-GoLLuM keeps your prompt and output history one key away in a real Claude Code or
-GitHub Copilot CLI session, and keeps a permanent, searchable archive of both. The
-agent has the whole window until `F2` opens the history above it:
+[![test](https://github.com/billysbar/GoLLuM/actions/workflows/test.yml/badge.svg)](https://github.com/billysbar/GoLLuM/actions/workflows/test.yml)
 
-```
-╭─ Prompts (3) ────────────╮╭─ Output ───────────────────────────────╮
-│  ✓ add a config file     ││why is the build failing?               │
-│    14:02 · 1m 12s        ││14:05 · 48s                             │
-│▌ ⠹ why is the build fai… ││▸ Steps 7 tools · Bash go build  running│
-│▌   14:05 · 48s · 7 tools ││                                        │
-╰──────────────────────────╯╰────────────────────────────────────────╯
- the real, unmodified agent runs down here
- ❯
-```
+You have several Claude Code or GitHub Copilot CLI sessions open, in different repos.
+You come back to one and have forgotten what it was for, how far it had got, or which
+repo it is in. GoLLuM is a terminal tool, written in Go, that tells you:
 
-The agent itself is untouched, so approvals, slash commands, diffs and updates
-all work as normal. GoLLuM only reads its session files.
+![A status bar says that another session needs an answer. F7 lists every open session with its repo, branch and a recap of its goal and next step. A note is written on one, and then F2 opens the history of the current session.](docs/demo.gif)
 
-Running an earlier prompt again, then searching the archive:
+- **Which session needs you.** Every window's status bar counts the others that are
+  waiting for an answer, and `F7` lists them over whatever you are doing.
+- **Where you were.** Each session shows its goal, how far it got and the next step,
+  from the recap Claude Code writes, and any note you left yourself.
+- **Which repo it is.** The repo, branch and uncommitted changes, in a colour of its own.
+- **What you had closed.** Sessions of the last week, ready to resume, and an archive of
+  all of them that you can search.
 
-![A prompt is picked in the history and run again in the live session, then a search in gollum browse finds and opens an old one](docs/demo.gif)
+You work in the real, unmodified agent, so approvals, slash commands, diffs and updates
+all work as normal. GoLLuM only reads its session files, makes no network requests and
+asks no model anything.
 
-Recorded with `"split": true`, which keeps the history open.
+## Before you install
+
+- **It archives your sessions**, unencrypted and including any secrets in them. It says so
+  before the first time, and you can [turn that off while you work](#configure).
+- **Going to another window needs iTerm2.** The rest works in any terminal.
+- **Developed on macOS.** The tests also pass on Linux, but nobody has used it there yet.
+- **Copilot shows less.** It writes no recaps, and only its sessions started with
+  `gollum` are listed as open.
 
 ## Install
 
-Needs Go 1.27+, [tmux](https://github.com/tmux/tmux) 3.5+ and at least one of
-the two agents. Developed on macOS; Linux should work but is untested.
+Needs Go 1.27+, [tmux](https://github.com/tmux/tmux) 3.5+, git and at least one of
+the two agents.
 
 ```sh
 brew install tmux
+git clone https://github.com/billysbar/GoLLuM.git && cd GoLLuM
 go build -o gollum .     # then put it somewhere on your PATH
 ```
+
+Then run `gollum` where you would have run `claude`, or `gollum copilot` for Copilot.
+
+The [Gollum wiki](https://github.com/gollum/gollum) also installs a command called
+`gollum`. If you have both, build this one under another name.
 
 ## Use
 
@@ -197,8 +208,10 @@ it in another and plain `gollum` runs Copilot. Both can run at once. To set it
 for you rather than by hand, put the `export` in a project's `.envrc` with
 [direnv](https://direnv.net), or in a terminal profile's start-up command, such
 as iTerm2's Profile → General → Send text at start. Not in `~/.zshrc`, which
-would set it in every window. The status bar shows each window's repo, branch,
-uncommitted changes and agent, or its folder if that is not in git. The terminal's title is the name the agent gives the
+would set it in every window.
+
+The status bar shows each window's repo, branch, uncommitted changes and agent, or its
+folder if that is not in git. The terminal's title is the name the agent gives the
 session, then the folder.
 
 `XDG_CONFIG_HOME` and `XDG_DATA_HOME` move GoLLuM's own files. Agents' sessions
@@ -228,11 +241,12 @@ are found through `CLAUDE_CONFIG_DIR` and `COPILOT_HOME` if those are set.
 ## Develop
 
 ```sh
-go vet ./... && go test -race ./...
+gofmt -l . && go vet ./... && go test -race ./...
 ```
 
 `./docs/demo.sh` records the GIF above again, using
-[VHS](https://github.com/charmbracelet/vhs) and a short real Claude Code session.
+[VHS](https://github.com/charmbracelet/vhs), a short real Claude Code session and made-up
+ones for the list.
 
 ## Share a binary
 
@@ -248,4 +262,5 @@ recipients clear a quarantine flag once, as `INSTALL.txt` explains.
 
 [MIT](LICENSE)
 
-An independent project, not affiliated with Anthropic, GitHub or Middle-earth.
+The name is Go + LLM. An independent project, not affiliated with or endorsed by
+Anthropic, GitHub or Middle-earth Enterprises.

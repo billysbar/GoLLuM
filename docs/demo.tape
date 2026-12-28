@@ -8,11 +8,11 @@ Set Height 760
 Set Padding 12
 Set Framerate 12
 Set Theme "Catppuccin Mocha"
-Set TypingSpeed 70ms
+Set TypingSpeed 60ms
 
-# A live session with two finished prompts.
+# A real session. The status bar says that another one needs an answer.
 Hide
-Type "cd $DEMO_PROJECT && clear && gollum --model haiku --permission-mode default --setting-sources project --strict-mcp-config --tools Bash,Read --allowedTools 'Bash(python3:*)'"
+Type "cd $DEMO_PROJECT && clear && gollum --model haiku --permission-mode default --setting-sources project --strict-mcp-config --tools Read"
 Enter
 # The first run asks whether to trust the folder. Later ones do not, and these
 # keys then do nothing.
@@ -21,57 +21,34 @@ Sleep 2s
 Down
 Sleep 300ms
 Enter
-Wait+Screen@20s /Nothing here yet(.|\n)*❯/
+Wait+Screen@20s /other needs you(.|\n)*F7 sessions/
 Sleep 3s
-Type "run tests.py, just say how many passed"
-Sleep 500ms
-Enter
-Wait+Screen@30s /✓ run tests/
-Sleep 1s
+Show
 Type "what does greet.py do? one line"
-Sleep 500ms
-Enter
-Wait+Screen@30s /✓ what does/
-Sleep 1s
-Alt+h
-Sleep 1s
-Show
-
-# Run the first one again.
-Sleep 1500ms
-Up
-Sleep 1500ms
-Type "r"
-Sleep 1500ms
-Left
-Sleep 900ms
-Enter
-Wait+Screen@30s /✓ run tests(.|\n)*✓ what does(.|\n)*✓ run tests/
-Sleep 2s
-
-Hide
-Alt+h
-Sleep 500ms
-Ctrl+C
-Sleep 300ms
-Ctrl+C
-Sleep 2s
-Type "export CLAUDE_CONFIG_DIR=$DEMO_WORK/agent && clear"
-Enter
-Sleep 500ms
-Show
-
-# Search the archive.
-Type "gollum browse"
 Sleep 400ms
 Enter
-Wait+Screen@15s /all folders \(4\)/
-Sleep 1500ms
-Type "/"
-Sleep 400ms
-Type@150ms "connection"
-Sleep 1500ms
+Wait+Screen@30s /done [0-9]/
+Sleep 2s
+
+# Every open session over this window, starting at the one that needs you.
+Alt+l
+Wait+Screen@10s /Recently closed/
+Sleep 4s
+Down
+Sleep 3s
+Down
+Sleep 2s
+Type "n"
+Sleep 500ms
+Type "ask Sam who gets the beta"
+Sleep 700ms
 Enter
-Sleep 600ms
-Enter
+Sleep 2500ms
+Escape
+Sleep 1500ms
+
+# The history of this one.
+Alt+h
 Sleep 3500ms
+Alt+h
+Sleep 1500ms

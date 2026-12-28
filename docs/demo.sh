@@ -1,37 +1,47 @@
 #!/usr/bin/env bash
-# Records docs/demo.gif. Needs vhs, tmux, python3 and a signed-in Claude Code.
-# Search uses made-up sessions in a throwaway archive. "Run again" is a real
-# session in an empty folder, so it uses a little quota. Look through the result
-# before publishing it: the agent's own window is in the picture.
+# Records docs/demo.gif. Needs vhs, tmux, git, python3 and a signed-in Claude Code.
+# The window is a real session in a new folder, so it uses a little quota. The other
+# sessions are made up. Look through the result before publishing it: the agent's own
+# window is in the picture.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-project=$HOME/gollum-demo
-mkdir "$project" # fails rather than touching a folder that exists
+repos=$HOME/gollum-demo
+mkdir "$repos" # fails rather than touching a folder that exists
 work=$(mktemp -d)
-trap 'rm -rf "$work" "$project"' EXIT
-mkdir -p "$work/bin" "$work/config/gollum" "$work/agent/projects/shop"
+trap 'rm -rf "$work" "$repos"' EXIT
+mkdir -p "$work/bin" "$work/config/gollum" "$work/agent" "$work/copilot" "$work/tmp"
 
 go build -o "$work/bin/gollum" .
 
-# Keeps the real sessions out of the demo archive, and the history open: the tape
-# waits for text in it.
-echo '{"archive": false, "split": true}' >"$work/config/gollum/config.json"
+# Keeps the real session out of the demo archive.
+echo '{"archive": false}' >"$work/config/gollum/config.json"
 
-# vhs cannot press F2, so Alt-H does the same in the recording.
+# vhs cannot press F2 or F7, so Alt-H and Alt-L do the same in the recording.
 cat >"$work/bin/tmux" <<SH
 #!/bin/sh
-[ "\$1 \$3" = "-S -f" ] && echo 'bind -n M-h select-pane -t :.+' >>"\$4"
+if [ "\$1 \$3 \$5" = "-S -f new-session" ]; then
+	sed -n 's/^bind -n F2 /bind -n M-h /p' "\$4" >"\$4.demo"
+	cat "\$4.demo" >>"\$4"
+fi
+if [ "\$5 \$6 \$7" = "bind-key -n F7" ]; then
+	sock=\$2 conf=\$4
+	shift 7
+	"$(command -v tmux)" -S "\$sock" -f "\$conf" bind-key -n M-l "\$@"
+	exec "$(command -v tmux)" -S "\$sock" -f "\$conf" bind-key -n F7 "\$@"
+fi
 exec "$(command -v tmux)" "\$@"
 SH
 
-# Only GoLLuM may see the demo folders. Claude Code installs itself under
-# XDG_DATA_HOME, so it would move there and be deleted with the folder.
+# GoLLuM sees only the made-up sessions, and the real Claude Code none of the demo's
+# folders. It installs itself under XDG_DATA_HOME, so it would move there and be
+# deleted with the folder.
 claude=$(command -v claude)
 installed=$(readlink "$claude" || true)
 {
 	echo '#!/bin/sh'
-	for v in XDG_CONFIG_HOME XDG_DATA_HOME; do
+	printf '[ "$1" = agents ] && exec cat %q\n' "$work/agent/listing.json"
+	for v in CLAUDE_CONFIG_DIR XDG_CONFIG_HOME XDG_DATA_HOME TMPDIR; do
 		if [ -n "${!v:-}" ]; then printf 'export %s=%q\n' "$v" "${!v}"; else echo "unset $v"; fi
 	done
 	echo 'export DISABLE_AUTOUPDATER=1'
@@ -39,64 +49,29 @@ installed=$(readlink "$claude" || true)
 } >"$work/bin/claude"
 chmod +x "$work/bin/tmux" "$work/bin/claude"
 
-cat >"$project/greet.py" <<'PY'
+repo() { # name, branch
+	git init -q -b main "$repos/$1"
+	git -C "$repos/$1" -c user.name=demo -c user.email=demo@example.com commit -q --allow-empty -m "Start"
+	[ "$2" = main ] || git -C "$repos/$1" checkout -q -b "$2"
+}
+repo api fix/payment-retry
+repo shop main
+repo site main
+repo greeter main
+touch "$repos/api/client.go" "$repos/api/client_test.go" "$repos/shop/pool.go"
+cat >"$repos/greeter/greet.py" <<'PY'
 def greet(name):
     return f"Hello, {name}!"
 PY
-cat >"$project/tests.py" <<'PY'
-import unittest
-from greet import greet
+git -C "$repos/greeter" add greet.py
+git -C "$repos/greeter" -c user.name=demo -c user.email=demo@example.com commit -q -m "Greet"
 
+python3 docs/demo_sessions.py "$work/agent" "$repos"
 
-class TestGreet(unittest.TestCase):
-    def test_name(self):
-        self.assertEqual(greet("Sam"), "Hello, Sam!")
-
-    def test_empty(self):
-        self.assertEqual(greet(""), "Hello, !")
-
-
-unittest.main()
-PY
-
-python3 - "$work/agent/projects/shop" <<'PY'
-import json, sys
-
-sessions = [
-    ("/work/shop", "2026-11-03", [
-        ("why does checkout time out under load?",
-         "Every request opens its own database connection, so the pool runs dry at "
-         "about 80 users.\n\nShare one pool and cap it:\n\n```go\ndb.SetMaxOpenConns(40)\n```"),
-        ("add a test for it", "Added `TestCheckoutUnderLoad`, which runs 200 checkouts at once. It passes."),
-    ]),
-    ("/work/shop", "2026-11-12", [
-        ("add retry to the payment client",
-         "The client now retries three times, waiting longer each time. It only retries "
-         "requests with an idempotency key, so nobody is charged twice."),
-        ("write the changelog entry", "Added under **Unreleased**: payment requests are retried."),
-    ]),
-    ("/work/blog", "2026-11-20", [
-        ("make the archive page load faster", "It now loads 20 posts at a time instead of all 900."),
-    ]),
-    ("/work/api", "2026-12-01", [
-        ("explain the rate limiter", "It is a token bucket: 100 requests a minute, refilled steadily."),
-        ("return 429 with a Retry-After header", "Done. Clients are told how many seconds to wait."),
-    ]),
-]
-for n, (cwd, day, turns) in enumerate(sessions):
-    with open(f"{sys.argv[1]}/{n}.jsonl", "w") as f:
-        for i, (prompt, reply) in enumerate(turns):
-            at = f"{day}T10:{i * 5:02}"
-            for r in (
-                {"type": "user", "cwd": cwd, "timestamp": at + ":00Z", "message": {"content": prompt}},
-                {"type": "assistant", "timestamp": at + ":40Z", "message": {"content": [{"type": "text", "text": reply}]}},
-                {"type": "system", "subtype": "turn_duration", "durationMs": 40000},
-            ):
-                f.write(json.dumps(r) + "\n")
-PY
-
-export DEMO_WORK=$work DEMO_PROJECT=$project
-export PATH="$work/bin:$PATH" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data"
+export DEMO_PROJECT=$repos/greeter
+export PATH="$work/bin:$PATH" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" TMPDIR="$work/tmp"
+export CLAUDE_CONFIG_DIR="$work/agent" COPILOT_HOME="$work/copilot"
+for v in $(env | grep -oE '^CLAUDE_CODE_[A-Z_]*|^CLAUDECODE|^ANTHROPIC_[A-Z_]*|^TMUX[A-Z_]*'); do unset "$v"; done
 unset GOLLUM_AGENT
 vhs docs/demo.tape
 

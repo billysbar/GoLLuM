@@ -1,7 +1,7 @@
 GoLLuM for macOS (Apple Silicon)
 
-GoLLuM keeps your prompt and output history one key away in a real Claude Code or
-GitHub Copilot CLI session, and keeps a searchable archive of both.
+GoLLuM is Go + LLM: remember where you were in every AI coding session. It works
+with Claude Code and GitHub Copilot CLI, and keeps a searchable archive of both.
 
 You need
   - a Mac with an M-series chip
@@ -26,6 +26,7 @@ Use
     gollum browse        browse and search every archived session
     gollum --help        everything else
 
+  F7 lists every open session, with its repo and where it had got to.
   F2 opens the history and closes it again, F4 shows or hides it while you stay in
   the agent, and Ctrl-C twice exits. To keep the history open above the agent, put
   {"split": true} in ~/.config/gollum/config.json.
