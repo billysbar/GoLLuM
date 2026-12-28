@@ -285,6 +285,11 @@ func (b *browser) overview(tr *transcript, e entry) []string {
 	}
 	p.add(dim.Render(ansiCut(where+" · "+plural(e.prompts, "prompt"), w)))
 	p.gap()
+	if notes, _ := loadNotes(); notes[e.id].Text != "" {
+		n := notes[e.id]
+		p.add(accent.Render(ansiCut(noteMark+n.Text, w-12)) + dim.Render(" · "+ago(n.At, time.Now())))
+		p.gap()
+	}
 	if tr.recap.text != "" {
 		p.add(rule(tr.recapHeading(time.Now()), w))
 		p.add(ansi.Wrap(tr.recap.text, w, ""))

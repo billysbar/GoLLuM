@@ -34,7 +34,7 @@ func testModel(t *testing.T) *model {
 func press(m tea.Model, keys ...string) {
 	for _, k := range keys {
 		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
-		for typ, name := range map[tea.KeyType]string{tea.KeyEnter: "enter", tea.KeyEsc: "esc", tea.KeyTab: "tab", tea.KeyUp: "up", tea.KeyBackspace: "backspace"} {
+		for typ, name := range map[tea.KeyType]string{tea.KeyEnter: "enter", tea.KeyEsc: "esc", tea.KeyTab: "tab", tea.KeyUp: "up", tea.KeyBackspace: "backspace", tea.KeyCtrlU: "ctrl+u"} {
 			if k == name {
 				msg = tea.KeyMsg{Type: typ}
 			}

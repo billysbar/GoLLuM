@@ -278,6 +278,7 @@ func index(tx *sql.Tx, id int64, raw []byte) error {
 // entry is a row in the browser: a session, or a matching prompt within one.
 type entry struct {
 	session int64
+	id      string // the agent's own name for the session
 	turn    int
 	title   string
 	project string
@@ -328,7 +329,7 @@ func (sc scope) where() (string, []any) {
 
 func (s *store) sessions(in scope) ([]entry, error) {
 	cond, args := in.where()
-	rows, err := s.db.Query("SELECT id, title, project, updated, prompts FROM sessions WHERE prompts > 0 AND "+cond+" ORDER BY updated DESC", args...)
+	rows, err := s.db.Query("SELECT id, path, title, project, updated, prompts FROM sessions WHERE prompts > 0 AND "+cond+" ORDER BY updated DESC", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -337,10 +338,10 @@ func (s *store) sessions(in scope) ([]entry, error) {
 	for rows.Next() {
 		var e entry
 		var at int64
-		if err := rows.Scan(&e.session, &e.title, &e.project, &at, &e.prompts); err != nil {
+		if err := rows.Scan(&e.session, &e.id, &e.title, &e.project, &at, &e.prompts); err != nil {
 			return nil, err
 		}
-		e.at, e.turn = time.Unix(at, 0), -1
+		e.id, e.at, e.turn = sessionID(e.id), time.Unix(at, 0), -1
 		out = append(out, e)
 	}
 	return out, rows.Err()

@@ -86,7 +86,8 @@ type model struct {
 	counting bool
 	countAt  time.Time
 	need     int
-	where    place // shown in the status bar
+	where    place  // shown in the status bar
+	note     string // likewise
 }
 
 func newModel(tr transcript, style string) *model {
@@ -159,7 +160,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		return m, m.mouse(msg)
 	case counted:
-		m.counting, m.countAt, m.where = false, m.now(), msg.where
+		m.counting, m.countAt, m.where, m.note = false, m.now(), msg.where, msg.note
 		if msg.err == nil {
 			m.need = msg.need
 		}
@@ -176,6 +177,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 type counted struct {
 	need  int
 	where place
+	note  string
 	err   error
 }
 
@@ -186,7 +188,7 @@ func (m *model) countOthers() tea.Cmd {
 		return nil
 	}
 	m.counting = true
-	own, was, wasIn := sessionID(m.tr.path), m.need, m.where
+	own, was, wasIn, noted := sessionID(m.tr.path), m.need, m.where, m.note
 	dirs := []string{m.tr.dir, m.tr.cwd}
 	if dir, err := os.Getwd(); err == nil {
 		dirs = append(dirs, dir)
@@ -196,11 +198,14 @@ func (m *model) countOthers() tea.Cmd {
 		if where != wasIn && showPlace(where) != nil {
 			where = wasIn // tried again next time
 		}
+		if notes, err := loadNotes(); err == nil && notes[own].Text != noted && showNote(notes[own].Text) == nil {
+			noted = notes[own].Text
+		}
 		n, err := m.watch.othersNeedYou(context.Background(), own)
 		if err == nil && n != was {
 			err = showNeed(n)
 		}
-		return counted{n, where, err}
+		return counted{n, where, noted, err}
 	}
 }
 

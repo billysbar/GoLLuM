@@ -57,7 +57,7 @@ bind -n %[5]s resize-pane -t :.0 -D 2
 set -g pane-border-style "fg=colour240"
 set -g pane-active-border-style "fg=colour173"
 set -g status-style "bg=default,fg=colour245"
-set -g status-left "#[fg=colour173,bold] GoLLuM#[nobold] · #{?@need,#[fg=colour179#,bold]#{@need}#[fg=colour173#,nobold] · ,}#{?@repo,#[fg=#{@repo_colour}#,bold]#{@repo}#[fg=colour245#,nobold]#{@repo_marks},#{=/-40/…:@dir}}#[fg=colour173] · %[6]s#{?%[8]s, (zoomed),} "
+set -g status-left "#[fg=colour173,bold] GoLLuM#[nobold] · #{?@need,#[fg=colour179#,bold]#{@need}#[fg=colour173#,nobold] · ,}#{?@repo,#[fg=#{@repo_colour}#,bold]#{@repo}#[fg=colour245#,nobold]#{@repo_marks},#{=/-40/…:@dir}}#[fg=colour173]#{?@note, · ✎ #{@note},} · %[6]s#{?%[8]s, (zoomed),} "
 set -g status-left-length 110
 set -g set-titles on
 set -g set-titles-string "#{P:#{?#{==:#{pane_index},1},#{?#{==:#{pane_title},#{host}},%[6]s,#{pane_title}} · #{b:pane_current_path},}}"

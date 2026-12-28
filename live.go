@@ -39,6 +39,7 @@ type liveSession struct {
 	turn   *turn    // the latest; nil before the first prompt
 	recap  string   // Claude Code's note of where it had got to, if any
 	noted  string   // when that was
+	note   note     // the user's own
 	dirs   []string // it may be working in, best first
 	pid    int
 	job    string // set for a background session, which has no window
@@ -197,6 +198,13 @@ func (w *watcher) look(ctx context.Context, maxAge time.Duration) ([]liveSession
 		}
 	}
 	w.locate(ctx, out)
+	notes, noteErr := loadNotes()
+	for i := range out {
+		out[i].note = notes[out[i].id]
+	}
+	if err == nil {
+		err = noteErr
+	}
 	slices.SortStableFunc(out, func(a, b liveSession) int {
 		if a.state != b.state {
 			return int(a.state - b.state)

@@ -23,6 +23,7 @@ const (
 var liveKeys = []keyHelp{
 	{"↑ ↓", "choose a session"},
 	{"Enter", "go to its window, or click it again"},
+	{"n", "write yourself a note on it; empty removes it"},
 	{"Space b", "scroll the preview"},
 	{"q", "quit"},
 }
@@ -59,6 +60,7 @@ type overviewer struct {
 	problem string // with the last look
 	note    string // about the last key
 	help    bool
+	writing noteEditor
 	r       renderer
 	head    []string // above the preview, always in view
 	pv      viewport.Model
@@ -232,6 +234,9 @@ func (o *overviewer) about(w, n int) []string {
 	if also := o.sharing(s); also != "" {
 		out = append(out, warn.Render(ansiCut("Also open in this folder: "+also, w)))
 	}
+	if s.note.Text != "" {
+		out = append(out, accent.Render(ansiCut(noteMark+s.note.Text, w-12))+dim.Render(" · "+ago(s.note.At, o.now())))
+	}
 	if s.recap != "" && len(out)+3 <= n {
 		out = append(out, dim.Render(s.noted))
 		text := strings.Split(ansi.Wrap(s.recap, w, ""), "\n")
@@ -271,6 +276,13 @@ func (o *overviewer) key(msg tea.KeyMsg) tea.Cmd {
 		o.help = false
 		return nil
 	}
+	if o.writing.id != "" {
+		o.note = ""
+		if o.writing.key(msg) {
+			o.keepNote()
+		}
+		return nil
+	}
 	o.note = ""
 	if o.popup && (msg.Type == tea.KeyEsc || msg.String() == o.toggle) {
 		return tea.Quit
@@ -292,16 +304,44 @@ func (o *overviewer) key(msg tea.KeyMsg) tea.Cmd {
 		o.pv.HalfPageDown()
 	case "b", "pgup":
 		o.pv.HalfPageUp()
+	case "n":
+		if s := o.chosen(); s != nil && s.id != "" {
+			o.writing = noteEditor{s.id, s.note.Text}
+		}
 	case "enter":
 		return o.enter()
 	}
 	return nil
 }
 
+// keepNote saves the note being written. If that fails it stays open, so that the
+// text is not lost.
+func (o *overviewer) keepNote() {
+	id := o.writing.id
+	n, err := saveNote(id, o.writing.text, o.now())
+	if err != nil {
+		o.note = "the note was not saved: " + oneLine(err.Error())
+		return
+	}
+	o.writing, o.note = noteEditor{}, ""
+	for i := range o.rows {
+		if o.rows[i].id == id {
+			o.rows[i].note = n
+		}
+	}
+	if o.popup && id == o.own {
+		_ = showNote(n.Text) // else the window itself does so shortly
+	}
+	o.preview(false)
+}
+
 func (o *overviewer) mouse(msg tea.MouseMsg) tea.Cmd {
 	press := msg.Action == tea.MouseActionPress
 	if o.help {
 		o.help = !press
+		return nil
+	}
+	if o.writing.id != "" {
 		return nil
 	}
 	above := msg.Y < o.listH()
@@ -363,6 +403,15 @@ func (s *liveSession) when(now time.Time) string {
 	return age(d)
 }
 
+// doing is the last column: what a session asks, or else the user's note on it, or
+// else what it does or said.
+func (s *liveSession) doing() string {
+	if s.note.Text != "" && s.state != needsYou {
+		return accent.Render(noteMark + s.note.Text)
+	}
+	return oneLine(unmark.Replace(s.detail))
+}
+
 func (o *overviewer) listLines(w int) []string {
 	cell := func(s string, n int) string { return pad(ansiCut(s, n), n) + "  " }
 	nameW, repoW := min(w/3, 32), min(w/4, 30)
@@ -396,7 +445,7 @@ func (o *overviewer) listLines(w int) []string {
 		}
 		out = append(out, bar+icon+" "+cell(repoStyle(s.where.name).Render(s.where.name)+dim.Render(s.where.marks()), repoW)+
 			text.Render(cell(s.title(), nameW))+dim.Render(cell(s.agent.name, 11)+cell(s.when(o.now()), 7))+
-			ansiCut(oneLine(unmark.Replace(s.detail)), max(w-nameW-repoW-30, 0)))
+			ansiCut(s.doing(), max(w-nameW-repoW-30, 0)))
 	}
 	return out
 }
@@ -417,7 +466,7 @@ func (o *overviewer) View() string {
 			lines = []string{dim.Render("  Looking…")}
 		}
 	}
-	hint := "↑↓ choose · enter go to it · ? keys · q quit"
+	hint := "↑↓ choose · enter go to it · n note · ? keys · q quit"
 	if s := o.chosen(); s != nil && s.job != "" {
 		hint = "↑↓ choose · enter open it here, ctrl+z to come back · ? keys · q quit"
 	}
@@ -426,6 +475,9 @@ func (o *overviewer) View() string {
 	}
 	if o.note != "" {
 		hint = bad.Render(o.note)
+	}
+	if o.writing.id != "" && o.note == "" {
+		hint = o.writing.line(o.w - 6)
 	}
 	list := box(fmt.Sprintf("Open sessions (%d)", len(o.rows)), hint, lines, o.w, h, true)
 	if h == o.h {

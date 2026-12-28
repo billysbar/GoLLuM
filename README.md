@@ -120,10 +120,14 @@ goal and the next step, then the latest prompt and reply, which `Space` and `b` 
 Claude Code writes a recap when its window has been left for a few minutes, unless that
 is turned off in its `/config`, so new sessions have none and an old one says how many
 prompts it misses. Copilot has no recaps. You are also told if another session is open
-in the same folder, where the two could change files under each other. `Enter`, or a click on the chosen one, goes
-to the session's window. That needs iTerm2, and macOS asks once whether to allow it.
-A Claude Code background session has no window, so it opens in place; `Ctrl-Z` comes
-back.
+in the same folder, where the two could change files under each other.
+
+`n` writes a note of your own on a session, such as "waiting on Sam's review". It
+shows in the list, in `gollum browse` and in that window's status bar until you empty it.
+
+`Enter`, or a click on the chosen one, goes to the session's window. That needs iTerm2,
+and macOS asks once whether to allow it. A Claude Code background session has no
+window, so it opens in place; `Ctrl-Z` comes back.
 
 It shows every Claude Code session on this computer, however it was started, but only
 the Copilot sessions that were started with `gollum`. Each GoLLuM window's status bar
@@ -201,7 +205,7 @@ are found through `CLAUDE_CONFIG_DIR` and `COPILOT_HOME` if those are set.
 - Archives live in `~/.local/share/gollum/`: `history.db` for Claude Code and
   `history-copilot.db` for Copilot. Delete a file to forget that history. Pane
   sizes are kept beside them in `layout.json`, and the last list of open Claude Code
-  sessions in `live.json`.
+  sessions in `live.json`. Your notes are in `notes.json`.
 - They hold full transcripts, **including any secrets that appeared in a
   session**. Only your user can read them, but they are not encrypted.
 - GoLLuM itself makes no network requests.
