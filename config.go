@@ -14,6 +14,7 @@ import (
 // config is optional and hand-written: ~/.config/gollum/config.json.
 type config struct {
 	Archive bool `json:"archive"`
+	Split   bool `json:"split"` // keep the history open above the agent
 	Keys    struct {
 		Switch string `json:"switch"`
 		Zoom   string `json:"zoom"`

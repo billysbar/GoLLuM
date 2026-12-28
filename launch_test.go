@@ -43,7 +43,7 @@ func TestSettingsAreMerged(t *testing.T) {
 func TestConfig(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	if c, err := loadConfig(); err != nil || c.Keys.Zoom != "F3" || !c.Archive {
+	if c, err := loadConfig(); err != nil || c.Keys.Zoom != "F3" || !c.Archive || c.Split {
 		t.Fatalf("defaults = %+v, %v", c, err)
 	}
 	path := filepath.Join(dir, "gollum", "config.json")
@@ -52,6 +52,7 @@ func TestConfig(t *testing.T) {
 	}
 	for in, ok := range map[string]bool{
 		`{"archive":false,"keys":{"zoom":"M-z"}}`: true,
+		`{"split":"yes"}`:                         false,
 		`{"keys":{"zoom":"z"}}`:                   false,
 		`{"keys":{"zoom":"F2"}}`:                  false,
 		`{"keys":{"zoom":"F3 ; run-shell x"}}`:    false,
@@ -66,6 +67,37 @@ func TestConfig(t *testing.T) {
 		}
 		if ok && (c.Keys.Zoom != "M-z" || c.Keys.Switch != "F2" || c.Archive) {
 			t.Errorf("%s: %+v", in, c)
+		}
+	}
+}
+
+func TestSwitchKeyFollowsLayout(t *testing.T) {
+	var c config
+	c.Keys.Switch, c.Keys.Zoom, c.Keys.Hide, c.Keys.Shrink, c.Keys.Grow = "M-h", "F3", "M-x", "F5", "F6"
+	for _, tc := range []struct {
+		split bool
+		want  []string
+	}{
+		{false, []string{
+			`bind -n M-h if -F "#{pane_index}" "select-pane -t :.0" "select-pane -t :.1 ; resize-pane -Z"`,
+			"#{?pane_index,M-h history · M-x #{?window_zoomed_flag,show beside,hide history},M-h back to agent · F3 zoom · F5/F6 resize}",
+			"#{?#{&&:#{window_zoomed_flag},#{==:#{pane_index},0}}, (zoomed),}",
+		}},
+		{true, []string{
+			"bind -n M-h select-pane -t :.+\n",
+			"M-h switch · F3 zoom · M-x hide history · F5/F6 resize",
+			"#{?window_zoomed_flag, (zoomed),}",
+		}},
+	} {
+		c.Split = tc.split
+		got := tmuxConf(claude, c)
+		for _, want := range tc.want {
+			if !strings.Contains(got, want) {
+				t.Errorf("split %v: no %q in:\n%s", tc.split, want, got)
+			}
+		}
+		if strings.Contains(got, "%!") {
+			t.Errorf("split %v: bad format:\n%s", tc.split, got)
 		}
 	}
 }

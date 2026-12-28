@@ -90,14 +90,6 @@ func askClick(x, row int) (yes, hit bool) {
 // sendToAgent types a prompt into the agent's pane and submits it. The text has
 // no control characters: clean removed them when the transcript was read.
 func sendToAgent(prompt string) error {
-	tmux := func(stdin string, args ...string) error {
-		c := exec.Command("tmux", args...)
-		c.Stdin = strings.NewReader(stdin)
-		if out, err := c.CombinedOutput(); err != nil {
-			return fmt.Errorf("%s: %s", args[0], strings.TrimSpace(string(out)))
-		}
-		return nil
-	}
 	if err := tmux(prompt, "load-buffer", "-b", "rerun", "-"); err != nil {
 		return err
 	}
@@ -113,4 +105,24 @@ func sendToAgent(prompt string) error {
 		return err
 	}
 	return tmux("", "select-pane", "-t", agentPane)
+}
+
+// sendAndClose also closes the history, giving the agent the whole window. Zooming
+// is a toggle, and the switch key may have closed the history during the send.
+func sendAndClose(prompt string) error {
+	if err := sendToAgent(prompt); err != nil {
+		return err
+	}
+	return tmux("", "if-shell", "-F", "-t", agentPane, "#{?window_zoomed_flag,0,1}",
+		"resize-pane -Z -t "+agentPane)
+}
+
+// tmux runs a command in the tmux this runs in.
+func tmux(stdin string, args ...string) error {
+	c := exec.Command("tmux", args...)
+	c.Stdin = strings.NewReader(stdin)
+	if out, err := c.CombinedOutput(); err != nil {
+		return fmt.Errorf("%s: %s", args[0], strings.TrimSpace(string(out)))
+	}
+	return nil
 }

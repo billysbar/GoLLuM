@@ -14,8 +14,9 @@ mkdir -p "$work/bin" "$work/config/gollum" "$work/agent/projects/shop"
 
 go build -o "$work/bin/gollum" .
 
-# Keeps the real sessions out of the demo archive.
-echo '{"archive": false}' >"$work/config/gollum/config.json"
+# Keeps the real sessions out of the demo archive, and the history open: the tape
+# waits for text in it.
+echo '{"archive": false, "split": true}' >"$work/config/gollum/config.json"
 
 # vhs cannot press F2, so Alt-H does the same in the recording.
 cat >"$work/bin/tmux" <<SH

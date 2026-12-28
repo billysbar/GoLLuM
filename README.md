@@ -2,8 +2,9 @@
 
 *It keeps every prompt. Its precious.*
 
-GoLLuM puts your prompt and output history on top of a real Claude Code or
-GitHub Copilot CLI session, and keeps a permanent, searchable archive of both.
+GoLLuM keeps your prompt and output history one key away in a real Claude Code or
+GitHub Copilot CLI session, and keeps a permanent, searchable archive of both. The
+agent has the whole window until `F2` opens the history above it:
 
 ```
 ╭─ Prompts (3) ────────────╮╭─ Output ───────────────────────────────╮
@@ -23,6 +24,8 @@ Running an earlier prompt again, then searching the archive:
 
 ![A prompt is picked in the history and run again in the live session, then a search in gollum browse finds and opens an old one](docs/demo.gif)
 
+Recorded with `"split": true`, which keeps the history open.
+
 ## Install
 
 Needs Go 1.27+, [tmux](https://github.com/tmux/tmux) 3.5+ and at least one of
@@ -37,7 +40,7 @@ go build -o gollum .     # then put it somewhere on your PATH
 
 | Command | |
 |---|---|
-| `gollum [args...]` | Start Claude Code with history on top; arguments are passed on |
+| `gollum [args...]` | Start Claude Code with its history on `F2`; arguments are passed on |
 | `gollum copilot [args...]` | The same for Copilot CLI |
 | `gollum claude [args...]` | Claude Code, whatever the default |
 | `gollum live` | Every open session, those that need you first |
@@ -50,11 +53,12 @@ These keys work anywhere:
 
 | Key | |
 |---|---|
-| `F2`, or click | Switch between history and agent |
+| `F2` | Open the history and move to it, or go back to the agent and close it |
 | `F3` | Zoom the current pane |
-| `F4` | Hide or show the history |
+| `F4` | Show or hide the history while staying in the agent |
+| Click | Move to that pane, leaving the history open |
 | `Ctrl-C` twice | Exit |
-| `F5` / `F6`, or drag | Resize; the size is remembered |
+| `F5` / `F6`, or drag | Resize, showing the history if it is hidden; the size is remembered |
 
 These work in the history pane:
 
@@ -142,12 +146,16 @@ Optional, in `~/.config/gollum/config.json`:
 ```json
 {
   "archive": true,
+  "split": false,
   "keys": { "switch": "F2", "zoom": "F3", "hide": "F4", "shrink": "F5", "grow": "F6" }
 }
 ```
 
 `"archive": false` stops archiving during live sessions only: `gollum browse` and
 `gollum sync` still update the archive.
+
+`"split": true` keeps the history open above the agent. `F2` then only switches
+between the two, and running a prompt again leaves the history open.
 
 Keys use tmux names, such as `M-h` for Option-H. In iTerm2 that needs the left
 Option key set to `Esc+`. Plain characters are refused, because they belong to

@@ -117,6 +117,9 @@ func runViewer(path, state string) error {
 		m.quitHint = "q quit"
 	} else if conf, err := loadConfig(); err == nil {
 		m.switchKey = conf.Keys.Switch // launch has already refused a bad config
+		if !conf.Split {
+			m.send = sendAndClose
+		}
 	}
 	return runProgram(m)
 }
@@ -650,12 +653,20 @@ func (m *model) widen(by int) {
 // Rounding up keeps the size stable from one launch to the next.
 func (m *model) saveHeight() {
 	out, err := exec.Command("tmux", "display-message", "-p", "-t", os.Getenv("TMUX_PANE"),
-		"#{window_zoomed_flag} #{window_panes} #{pane_height} #{window_height}").Output()
+		"#{window_zoomed_flag} #{pane_active} #{window_panes} #{pane_height} #{window_height}").Output()
 	if err != nil {
 		return
 	}
-	var zoomed, panes, mine, total int
-	if _, err := fmt.Sscan(string(out), &zoomed, &panes, &mine, &total); err != nil || zoomed != 0 || panes != 2 || total < 10 {
+	var zoomed, active, panes, mine, total int
+	if _, err := fmt.Sscan(string(out), &zoomed, &active, &panes, &mine, &total); err != nil || panes != 2 || total < 10 {
+		return
+	}
+	if zoomed != 0 {
+		// Closing the history does not resize this pane, so opening it again will
+		// not report a new window size: note it now, or the next resize is missed.
+		if active == 0 {
+			m.winH = total
+		}
 		return
 	}
 	pct := ((total-mine-1)*100 + total - 1) / total

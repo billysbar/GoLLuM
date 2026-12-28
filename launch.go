@@ -22,8 +22,21 @@ import (
 // There is no prefix key: Ctrl-B belongs to the agent.
 // Pane 0 is the history and pane 1 is the agent. The terminal's title is the one
 // the agent gives its pane, which is the host name until it does.
+//
+// Unless the config asks for a split, the agent is kept zoomed and the switch key
+// opens and closes the history. Selecting a pane ends any zoom, so the toggle after
+// it always zooms.
 func tmuxConf(a *agent, c config) string {
 	k := c.Keys
+	change := `if -F "#{pane_index}" "select-pane -t :.0" "select-pane -t :.1 ; resize-pane -Z"`
+	zoomed := "#{&&:#{window_zoomed_flag},#{==:#{pane_index},0}}"
+	hints := fmt.Sprintf("#{?pane_index,%[1]s history · %[3]s #{?window_zoomed_flag,show beside,hide history},%[1]s back to agent · %[2]s zoom · %[4]s/%[5]s resize}",
+		k.Switch, k.Zoom, k.Hide, k.Shrink, k.Grow)
+	if c.Split {
+		change, zoomed = "select-pane -t :.+", "window_zoomed_flag"
+		hints = fmt.Sprintf("%s switch · %s zoom · %s hide history · %s/%s resize",
+			k.Switch, k.Zoom, k.Hide, k.Shrink, k.Grow)
+	}
 	return fmt.Sprintf(`
 set -g default-terminal "tmux-256color"
 set -as terminal-features ",xterm*:RGB:extkeys"
@@ -36,7 +49,7 @@ set -g escape-time 10
 set -g history-limit 50000
 set -g mouse on
 set -g prefix None
-bind -n %[1]s select-pane -t :.+
+bind -n %[1]s %[7]s
 bind -n %[2]s resize-pane -Z
 bind -n %[3]s if -F "#{window_zoomed_flag}" "resize-pane -Z" "select-pane -t :.1 ; resize-pane -Z"
 bind -n %[4]s resize-pane -t :.0 -U 2
@@ -44,15 +57,15 @@ bind -n %[5]s resize-pane -t :.0 -D 2
 set -g pane-border-style "fg=colour240"
 set -g pane-active-border-style "fg=colour173"
 set -g status-style "bg=default,fg=colour245"
-set -g status-left "#[fg=colour173,bold] GoLLuM#[nobold] · #{?@need,#[fg=colour179#,bold]#{@need}#[fg=colour173#,nobold] · ,}%[6]s · #{=/-40/…:@dir}#{?window_zoomed_flag, (zoomed),} "
+set -g status-left "#[fg=colour173,bold] GoLLuM#[nobold] · #{?@need,#[fg=colour179#,bold]#{@need}#[fg=colour173#,nobold] · ,}%[6]s · #{=/-40/…:@dir}#{?%[8]s, (zoomed),} "
 set -g status-left-length 110
 set -g set-titles on
 set -g set-titles-string "#{P:#{?#{==:#{pane_index},1},#{?#{==:#{pane_title},#{host}},%[6]s,#{pane_title}} · #{b:pane_current_path},}}"
 set -g window-status-format ""
 set -g window-status-current-format ""
-set -g status-right "%[1]s switch · %[2]s zoom · %[3]s hide history · %[4]s/%[5]s resize "
+set -g status-right "%[9]s "
 set -g status-right-length 100
-`, k.Switch, k.Zoom, k.Hide, k.Shrink, k.Grow, a.name)
+`, k.Switch, k.Zoom, k.Hide, k.Shrink, k.Grow, a.name, change, zoomed, hints)
 }
 
 func launch(a *agent, args []string) error {
@@ -129,8 +142,12 @@ func launch(a *agent, args []string) error {
 			return err
 		}
 	}
-	pane, err := output(append([]string{"split-window", "-v", "-l", fmt.Sprintf("%d%%", loadLayout().AgentPct),
-		"-t", "gollum", "-P", "-F", "#{pane_id}", exe, "_run", a.bin}, agentArgs...)...)
+	split := []string{"split-window", "-v", "-l", fmt.Sprintf("%d%%", loadLayout().AgentPct),
+		"-t", "gollum", "-P", "-F", "#{pane_id}"}
+	if !conf.Split {
+		split = append(split, "-Z")
+	}
+	pane, err := output(append(append(split, exe, "_run", a.bin), agentArgs...)...)
 	if err != nil {
 		return err
 	}

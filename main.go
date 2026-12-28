@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-const usage = `gollum [args...]            start Claude Code with history on top
+const usage = `gollum [args...]            start Claude Code with its history on F2
 gollum browse               browse, search and resume archived sessions
 gollum sync                 update the archive now
 gollum live                 every open session, those that need you first
