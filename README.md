@@ -44,7 +44,8 @@ brew install --cask billysbar/tap/gollum
 
 This works on macOS and Linux, and installs [tmux](https://github.com/tmux/tmux) too. You
 also need git and at least one of the two agents. Then run `gollum` where you would have
-run `claude`, or `gollum copilot` for Copilot.
+run `claude`, or `gollum copilot` for Copilot. You can also
+[make Copilot the default](#claude-code-or-copilot).
 
 Without Homebrew, install tmux 3.5+, then either:
 
@@ -56,6 +57,31 @@ Without Homebrew, install tmux 3.5+, then either:
 
 The [Gollum wiki](https://github.com/gollum/gollum) also installs a command called
 `gollum`. If you have both, build this one under another name.
+
+## Claude Code or Copilot?
+
+Plain `gollum` starts **Claude Code**. To make it start **Copilot** instead, set
+`GOLLUM_AGENT`:
+
+```sh
+export GOLLUM_AGENT=copilot
+```
+
+| You type | Normally | With `GOLLUM_AGENT=copilot` |
+|---|---|---|
+| `gollum` | Claude Code | **Copilot** |
+| `gollum browse`, `sync` or `forget` | Claude Code's archive | **Copilot's archive** |
+| `gollum claude` | Claude Code | Claude Code |
+| `gollum copilot` | Copilot | Copilot |
+
+Where to put that line depends on where you want Copilot:
+
+- **Everywhere:** in `~/.zshrc`, or `~/.bashrc` for bash. Then open a new terminal.
+- **In one terminal window:** type it there. Other windows are not affected, so both agents
+  can run at once.
+- **In one project:** in its `.envrc`, with [direnv](https://direnv.net).
+
+`gollum live` and `F7` always show both agents.
 
 ## Use
 
@@ -212,20 +238,6 @@ between the two, and running a prompt again leaves the history open.
 Keys use tmux names, such as `M-h` for Option-H. In iTerm2 that needs the left
 Option key set to `Esc+`. Plain characters are refused, because they belong to
 the agent, and so is using one key twice.
-
-To make Copilot the default for `gollum`, `gollum browse` and `gollum sync`:
-
-```sh
-export GOLLUM_AGENT=copilot   # or claude; `gollum claude ...` still overrides it
-```
-
-The variable belongs to one shell, so each terminal window can have its own
-agent: leave it unset in one window and plain `gollum` runs Claude Code, export
-it in another and plain `gollum` runs Copilot. Both can run at once. To set it
-for you rather than by hand, put the `export` in a project's `.envrc` with
-[direnv](https://direnv.net), or in a terminal profile's start-up command, such
-as iTerm2's Profile → General → Send text at start. Not in `~/.zshrc`, which
-would set it in every window.
 
 The status bar shows each window's repo, branch, uncommitted changes and agent, or its
 folder if that is not in git. The terminal's title is the name the agent gives the
