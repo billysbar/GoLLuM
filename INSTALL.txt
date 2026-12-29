@@ -27,6 +27,7 @@ Use
     gollum browse        browse and search every archived session
     gollum --help        everything else
 
+  On a Mac, hold Fn as well if these keys change the brightness or the music instead.
   F7 lists every open session, with its repo and where it had got to.
   F2 opens the history and closes it again. F4 shows it above while you go on typing
   to the agent. Ctrl-C twice exits. To always keep the history open above the agent,
@@ -35,7 +36,7 @@ Use
 Your data
   GoLLuM makes no network requests of its own. It archives full transcripts,
   INCLUDING ANY SECRETS THAT APPEARED IN A SESSION, in ~/.local/share/gollum/.
-  Only your user can read them, but they are not encrypted. Delete that folder
-  to forget the history. To stop archiving during sessions, put
+  Only your user can read them, but they are not encrypted. To forget one
+  session, press D on it in "gollum browse". To stop archiving during sessions, put
   {"archive": false} in ~/.config/gollum/config.json. "gollum browse" and
   "gollum sync" still update the archive whenever you run them.
