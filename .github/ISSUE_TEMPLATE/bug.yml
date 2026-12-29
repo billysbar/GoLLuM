@@ -1,0 +1,40 @@
+name: Something does not work
+description: Report a problem with GoLLuM
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check for secrets before you paste anything from a session. For a security
+        problem, use **Report a vulnerability** on the Security tab instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be made to happen again?
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: Copy what these print, and leave out an agent you do not have.
+      value: |
+        gollum --version:
+        tmux -V:
+        claude --version:
+        copilot --version:
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and terminal
+      placeholder: macOS 27, iTerm2
+    validations:
+      required: true
