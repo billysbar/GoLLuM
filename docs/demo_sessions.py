@@ -3,7 +3,8 @@
 Usage: demo_sessions.py <agent folder> <folder with the repos>
 
 The open ones are listed in <agent folder>/listing.json, in the form that
-"claude agents --json" prints.
+"claude agents --json" prints. waiting.json is the same, and in quiet.json none of
+them needs an answer yet.
 """
 
 import datetime
@@ -68,4 +69,7 @@ listing = [
         ("plan", "site", "launch-plan", "idle", ""),
     ]
 ]
-(agent / "listing.json").write_text(json.dumps(listing))
+for file in "listing.json", "waiting.json":
+    (agent / file).write_text(json.dumps(listing))
+listing[0].update(status="busy", waitingFor="")
+(agent / "quiet.json").write_text(json.dumps(listing))

@@ -18,6 +18,11 @@ repo it is in. GoLLuM is a terminal tool, written in Go, that tells you:
 - **What you had closed.** Sessions of the last week, ready to resume, and an archive of
   all of them that you can search.
 
+You do not have to keep checking the other windows. The status bar tells you when one
+needs an answer, and `F7`, or a click on that message, opens the list on it:
+
+![The status bar shows the repo, branch and changed files. While you work, "1 other needs you" appears in it. F7 opens the list of sessions with that one chosen: it wants to run npm publish.](docs/bar.gif)
+
 You work in the real, unmodified agent, so approvals, slash commands, diffs and updates
 all work as normal. GoLLuM only reads its session files, makes no network requests and
 asks no model anything.
@@ -249,7 +254,7 @@ are found through `CLAUDE_CONFIG_DIR` and `COPILOT_HOME` if those are set.
 gofmt -l . && go vet ./... && go test -race ./...
 ```
 
-`./docs/demo.sh` records the GIF above again, using
+`./docs/demo.sh` records the first GIF again and `./docs/demo.sh bar` the second, using
 [VHS](https://github.com/charmbracelet/vhs), a short real Claude Code session and made-up
 ones for the list.
 
