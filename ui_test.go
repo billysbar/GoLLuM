@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -293,5 +295,40 @@ func TestBrowseHelp(t *testing.T) {
 	press(b, "enter", "?", "esc")
 	if b.open == nil || b.open.help {
 		t.Fatal("esc should close the list and stay in the session")
+	}
+}
+
+// An agent may rewrite its file while it is on screen, which starts the session over.
+func TestFileRewrittenWhileOpen(t *testing.T) {
+	const before = `{"type":"user","message":{"content":"one"}}
+{"type":"user","message":{"content":"two"}}
+{"type":"user","message":{"content":"three"}}
+`
+	for _, after := range []string{"", "{}\n", `{"type":`, `{"type":"user","message":{"content":"new"}}` + "\n"} {
+		m := testModel(t)
+		path := filepath.Join(t.TempDir(), "s.jsonl")
+		appendTo(t, path, before)
+		m.tr, m.state = transcript{path: path}, filepath.Join(t.TempDir(), "session")
+		appendTo(t, m.state, path)
+		m.send = func(string) error { t.Fatal("ran a prompt that is gone"); return nil }
+		m.Update(tea.WindowSizeMsg{Width: 120, Height: 20})
+		m.refresh()
+		press(m, "r")
+		if len(m.tr.turns) != 3 || m.ask != "three" {
+			t.Fatalf("%d prompts, ask %q, flash %q", len(m.tr.turns), m.ask, m.flash)
+		}
+		if err := os.WriteFile(path, []byte(after), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		m.refresh()
+		if v := ansi.Strip(m.View()); m.ask != "" || strings.Contains(v, "three") {
+			t.Fatalf("%q: ask %q\n%s", after, m.ask, v)
+		}
+		press(m, "r", "y", "c", "k", "enter")
+		checkFrame(t, m.View(), 120, 20)
+		m.ask = "three"
+		if cmd := m.answerRerun(true); cmd != nil && len(m.tr.turns) == 0 {
+			t.Fatalf("%q: ran a prompt that is gone", after)
+		}
 	}
 }

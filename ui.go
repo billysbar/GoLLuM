@@ -449,8 +449,12 @@ func (m *model) refresh() {
 	if m.tr.path == "" {
 		return
 	}
+	read := m.tr.offset
 	changed, err := m.tr.poll()
 	m.err = err
+	if m.tr.offset < read { // rewritten, so the prompt asked about may be gone
+		m.ask = ""
+	}
 	if !changed {
 		m.tickHeader()
 		return

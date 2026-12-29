@@ -180,7 +180,8 @@ func (t *transcript) recapHeading(now time.Time) string {
 	return s
 }
 
-// poll reads newly completed lines and reports whether any turn changed.
+// poll reads newly completed lines and reports whether any turn changed. A file that
+// is now shorter was rewritten, and is read again from the start.
 func (t *transcript) poll() (bool, error) {
 	f, err := os.Open(t.path)
 	if os.IsNotExist(err) {
@@ -194,19 +195,20 @@ func (t *transcript) poll() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if st.Size() < t.offset {
+	rewritten := st.Size() < t.offset
+	if rewritten {
 		*t = transcript{path: t.path}
 	}
 	if st.Size() == t.offset {
-		return false, nil
+		return rewritten, nil
 	}
 	data, err := io.ReadAll(io.NewSectionReader(f, t.offset, st.Size()-t.offset))
 	if err != nil {
-		return false, err
+		return rewritten, err
 	}
 	end := bytes.LastIndexByte(data, '\n') + 1 // leave a partial line for next time
 	t.offset += int64(end)
-	return t.addAll(data[:end]), nil
+	return t.addAll(data[:end]) || rewritten, nil
 }
 
 func (t *transcript) addAll(data []byte) bool {

@@ -37,7 +37,7 @@ func (m *model) cannotRerun() string {
 	switch last := len(m.tr.turns) - 1; {
 	case m.state == "":
 		return "prompts can only be run again in a live session"
-	case m.tr.turns[m.sel].prompt == noPrompt:
+	case m.sel > last || m.tr.turns[m.sel].prompt == noPrompt:
 		return "there is no prompt to run"
 	case m.running(last):
 		// Enter could answer a permission question that is waiting.
