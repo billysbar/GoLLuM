@@ -71,6 +71,11 @@ The [Gollum wiki](https://github.com/gollum/gollum) also installs a command call
 | `gollum view <file.jsonl>` | Open one session file |
 | `gollum --help`, `gollum --version` | List these commands, or say which version this is |
 
+Copilot gets the same status bar and history, and `F7` lists both agents' sessions
+together:
+
+![A Copilot session with GoLLuM's status bar. F7 lists it among the Claude Code sessions, and F2 opens its history.](docs/copilot.gif)
+
 These keys work anywhere:
 
 | Key | |
@@ -261,9 +266,9 @@ are found through `CLAUDE_CONFIG_DIR` and `COPILOT_HOME` if those are set.
 gofmt -l . && go vet ./... && go test -race ./...
 ```
 
-`./docs/demo.sh` records the first GIF again and `./docs/demo.sh bar` the second, using
-[VHS](https://github.com/charmbracelet/vhs), a short real Claude Code session and made-up
-ones for the list.
+`./docs/demo.sh` records the first GIF again, `./docs/demo.sh bar` the second and
+`./docs/demo.sh copilot` the third, using [VHS](https://github.com/charmbracelet/vhs), a
+short real session of the agent and made-up ones for the list.
 
 ## Release
 

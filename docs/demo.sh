@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Records docs/demo.gif, or docs/bar.gif with "demo.sh bar". Needs vhs, tmux, git, python3 and a signed-in Claude Code.
+# Records docs/demo.gif, docs/bar.gif with "demo.sh bar", or docs/copilot.gif with
+# "demo.sh copilot". Needs vhs, tmux, git, python3 and a signed-in Claude Code, or for the
+# last one a signed-in Copilot CLI.
 # The window is a real session in a new folder, so it uses a little quota. The other
 # sessions are made up. Look through the result before publishing it: the agent's own
 # window is in the picture.
@@ -40,18 +42,30 @@ SH
 # GoLLuM sees only the made-up sessions, and the real Claude Code none of the demo's
 # folders. It installs itself under XDG_DATA_HOME, so it would move there and be
 # deleted with the folder.
+usual() { # prints commands that put the environment back as it is now
+	for v in CLAUDE_CONFIG_DIR COPILOT_HOME XDG_CONFIG_HOME XDG_DATA_HOME TMPDIR; do
+		if [ -n "${!v:-}" ]; then printf 'export %s=%q\n' "$v" "${!v}"; else echo "unset $v"; fi
+	done
+}
 claude=$(command -v claude)
 installed=$(readlink "$claude" || true)
 {
 	echo '#!/bin/sh'
 	printf '[ "$1" = agents ] && exec cat %q\n' "$work/agent/listing.json"
-	for v in CLAUDE_CONFIG_DIR XDG_CONFIG_HOME XDG_DATA_HOME TMPDIR; do
-		if [ -n "${!v:-}" ]; then printf 'export %s=%q\n' "$v" "${!v}"; else echo "unset $v"; fi
-	done
+	usual
 	echo 'export DISABLE_AUTOUPDATER=1'
 	printf 'exec %q "$@"\n' "$claude"
 } >"$work/bin/claude"
 chmod +x "$work/bin/tmux" "$work/bin/claude"
+if [ "$tape" = copilot ]; then
+	copilot=$(command -v copilot)
+	{
+		echo '#!/bin/sh'
+		usual
+		printf 'exec %q "$@"\n' "$copilot"
+	} >"$work/bin/copilot"
+	chmod +x "$work/bin/copilot"
+fi
 
 repo() { # name, branch
 	git init -q -b main "$repos/$1"
