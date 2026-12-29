@@ -175,3 +175,20 @@ func TestHintsFitTheWindow(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingAgent(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	if err := claude.installed(); err == nil || !strings.Contains(err.Error(), "install Claude Code") {
+		t.Error(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "copilot"), nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := claude.installed(); err == nil || !strings.Contains(err.Error(), `run "gollum copilot"`) {
+		t.Error(err)
+	}
+	if err := copilot.installed(); err != nil {
+		t.Error(err)
+	}
+}

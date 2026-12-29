@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -45,6 +46,19 @@ func agentByBin(bin string) (*agent, error) {
 		}
 	}
 	return nil, fmt.Errorf("unknown agent %q", bin)
+}
+
+// installed reports an agent that cannot be run, and says so if the other one can.
+func (a *agent) installed() error {
+	if _, err := exec.LookPath(a.bin); err == nil {
+		return nil
+	}
+	for _, other := range []*agent{claude, copilot} {
+		if _, err := exec.LookPath(other.bin); err == nil {
+			return fmt.Errorf("%s not found on PATH. To use %s, run \"gollum %s\"", a.bin, other.name, other.bin)
+		}
+	}
+	return fmt.Errorf("%s not found on PATH: install %s first", a.bin, a.name)
 }
 
 func (a *agent) root() (string, error) {

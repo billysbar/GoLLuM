@@ -100,10 +100,11 @@ func launch(a *agent, args []string) error {
 	if err != nil {
 		return err
 	}
-	for _, bin := range []string{"tmux", a.bin} {
-		if _, err := exec.LookPath(bin); err != nil {
-			return fmt.Errorf("%s not found on PATH", bin)
-		}
+	if _, err := exec.LookPath("tmux"); err != nil {
+		return errors.New("tmux not found on PATH: install version 3.5 or newer")
+	}
+	if err := a.installed(); err != nil {
+		return err
 	}
 	if v, err := exec.Command("tmux", "-V").Output(); err == nil && tmuxTooOld(string(v)) {
 		return fmt.Errorf("tmux 3.5 or newer is needed, and this is %s", oneLine(clean(string(v))))

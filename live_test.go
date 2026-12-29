@@ -182,7 +182,7 @@ func TestLookWithoutClaude(t *testing.T) {
 	}
 	for _, body := range []string{"echo Unknown command", "exit 1"} {
 		script(t, "claude", body)
-		if rows, err := w.look(context.Background(), 0); err == nil || len(rows) != 1 {
+		if rows, err := w.look(context.Background(), 0); err == nil || len(rows) != 1 || !strings.Contains(err.Error(), "update Claude Code") {
 			t.Fatalf("%s: %d rows, %v", body, len(rows), err)
 		}
 	}

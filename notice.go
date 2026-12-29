@@ -12,12 +12,13 @@ import (
 const archiveNotice = `GoLLuM keeps a copy of your agents' sessions, so that you can still search them
 after the agent has deleted its own.
 
+  - It copies every session the agent still has, also those started without GoLLuM.
   - The copies hold everything in a session, including any secrets that appeared in it.
   - They are kept in %s, on this computer only. Other users cannot
-    read them, but they are not encrypted. Delete that folder to forget them all, or press D
-    in "gollum browse" to forget one.
-  - To keep none while you work, put {"archive": false} in
-    %s. "gollum browse" and "gollum sync" still make them.
+    read them, but they are not encrypted.
+  - To delete one for good, press D on it in "gollum browse".
+  - To copy none while you work, put {"archive": false} in
+    %s. "gollum browse" and "gollum sync" still do.
 `
 
 // noticeArchive says what the archive holds before there is one. In a terminal it

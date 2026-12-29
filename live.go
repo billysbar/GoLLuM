@@ -94,7 +94,7 @@ func listClaude(ctx context.Context, maxAge time.Duration) ([]listing, error) {
 		return nil, nil // only Copilot is installed
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s agents --json: %w", claude.bin, err)
+		return nil, listingFailed(err)
 	}
 	out, err := parseListing(b)
 	if err == nil && cache != "" && os.MkdirAll(filepath.Dir(cache), 0o700) == nil {
@@ -106,9 +106,15 @@ func listClaude(ctx context.Context, maxAge time.Duration) ([]listing, error) {
 func parseListing(b []byte) ([]listing, error) {
 	var out []listing
 	if err := json.Unmarshal(b, &out); err != nil {
-		return nil, fmt.Errorf("%s agents --json: %w", claude.bin, err)
+		return nil, listingFailed(err)
 	}
 	return out, nil
+}
+
+// listingFailed begins with what to do, as the end may be cut off. Versions without
+// this command fail in different ways.
+func listingFailed(err error) error {
+	return fmt.Errorf("if this does not go away, update %s: %s agents --json: %w", claude.name, claude.bin, err)
 }
 
 // window is a running GoLLuM, found through the folder it keeps while it runs.
