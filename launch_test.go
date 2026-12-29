@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -110,6 +112,66 @@ func TestTmuxTooOld(t *testing.T) {
 	} {
 		if got := tmuxTooOld(v); got != want {
 			t.Errorf("%q: too old = %v", v, got)
+		}
+	}
+}
+
+// Asks a real tmux which hints it shows beside what is on the left.
+func TestHintsFitTheWindow(t *testing.T) {
+	v, err := exec.Command("tmux", "-V").Output()
+	if err != nil || tmuxTooOld(string(v)) {
+		t.Skip("needs tmux 3.5")
+	}
+	dir, err := os.MkdirTemp("", "g") // t.TempDir is too long for a socket
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	for _, split := range []bool{false, true} {
+		c, err := loadConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Split = split
+		conf, sock := filepath.Join(dir, "conf"), filepath.Join(dir, fmt.Sprint("sock", split))
+		if err := os.WriteFile(conf, []byte(tmuxConf(claude, c)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		run := func(args ...string) string {
+			t.Helper()
+			out, err := exec.Command("tmux", append([]string{"-S", sock, "-f", conf}, args...)...).CombinedOutput()
+			if err != nil {
+				t.Fatalf("tmux %q: %v: %s", args, err, out)
+			}
+			return strings.TrimSuffix(string(out), "\n")
+		}
+		run("new-session", "-d", "-s", "gollum", "sleep 60")
+		defer run("kill-server")
+		run("set-option", "-g", "@repo", "greeter")
+		run("set-option", "-g", "@repo_marks", " main · 1 file changed")
+		right := run("show-options", "-gv", "status-right")
+		seen := map[string]bool{}
+		for _, need := range []string{"", "1 other needs you"} {
+			run("set-option", "-g", "@need", need)
+			left := run("display-message", "-p", "-t", "gollum", "#{w:#{E:status-left}}")
+			var used int
+			if _, err := fmt.Sscan(left, &used); err != nil || used < 40 {
+				t.Fatalf("left is %q wide", left)
+			}
+			for w := used + 4; w <= 200; w += 3 { // there is no client here to have a width
+				got := run("display-message", "-p", "-t", "gollum", strings.ReplaceAll(right, "#{client_width}", fmt.Sprint(w)))
+				seen[got] = true
+				if !strings.HasSuffix(got, "F7 sessions ") && got != "F7 " {
+					t.Fatalf("%d wide: %q", w, got)
+				}
+				if used+len([]rune(got)) > w {
+					t.Errorf("%d wide with %d used: %q does not fit", w, used, got)
+				}
+			}
+		}
+		if len(seen) != 4 {
+			t.Errorf("split %v: want all, two, one and only its key, got %v", split, seen)
 		}
 	}
 }

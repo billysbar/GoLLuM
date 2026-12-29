@@ -34,10 +34,18 @@ func tmuxConf(a *agent, c config) string {
 	zoomed := "#{&&:#{window_zoomed_flag},#{==:#{pane_index},0}}"
 	hints := fmt.Sprintf("#{?pane_index,%[1]s history · %[3]s #{?window_zoomed_flag,split view,full window},%[1]s back to agent · %[2]s zoom · %[4]s/%[5]s resize} · %[6]s sessions",
 		k.Switch, k.Zoom, k.Hide, k.Shrink, k.Grow, k.Live)
+	few := fmt.Sprintf("#{?pane_index,%[1]s history,%[1]s back to agent} · %[2]s sessions", k.Switch, k.Live)
 	if c.Split {
 		change, zoomed = "select-pane -t :.+", "window_zoomed_flag"
 		hints = fmt.Sprintf("%s switch · %s zoom · %s hide history · %s/%s resize · %s sessions",
 			k.Switch, k.Zoom, k.Hide, k.Shrink, k.Grow, k.Live)
+		few = fmt.Sprintf("%s switch · %s sessions", k.Switch, k.Live)
+	}
+	// In a narrow window tmux would cut the hints off in the middle of a word, so show
+	// fewer when they do not fit beside the left side. The 2 is a space at each end.
+	right := k.Live
+	for _, h := range []string{"#{@hints_one}", "#{E:@hints_few}", "#{E:@hints}"} {
+		right = "#{?#{e|<=|:#{e|+|:#{w:#{E:status-left}},#{e|+|:#{w:" + h + "},2}},#{client_width}}," + h + "," + right + "}"
 	}
 	return fmt.Sprintf(`
 set -g default-terminal "tmux-256color"
@@ -65,9 +73,12 @@ set -g set-titles on
 set -g set-titles-string "#{P:#{?#{==:#{pane_index},1},#{?#{==:#{pane_title},#{host}},%[6]s,#{pane_title}} · #{b:pane_current_path},}}"
 set -g window-status-format ""
 set -g window-status-current-format ""
-set -g status-right "%[9]s "
+set -g @hints "%[9]s"
+set -g @hints_few "%[10]s"
+set -g @hints_one "%[12]s sessions"
+set -g status-right "%[11]s "
 set -g status-right-length 100
-`, k.Switch, k.Zoom, k.Hide, k.Shrink, k.Grow, a.name, change, zoomed, hints)
+`, k.Switch, k.Zoom, k.Hide, k.Shrink, k.Grow, a.name, change, zoomed, hints, few, right, k.Live)
 }
 
 var tmuxVersion = regexp.MustCompile(`^tmux (\d+)\.(\d+)`)
