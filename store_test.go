@@ -75,6 +75,72 @@ func TestArchive(t *testing.T) {
 	}
 }
 
+// A rewritten file that has outgrown the archived copy must not be added to it.
+func TestArchiveKeepsBothAfterRewrite(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "sessions")
+	st, err := openStoreAt(filepath.Join(dir, "history.db"), root, copilot.patterns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	file := filepath.Join(root, "abc", "events.jsonl")
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	said := func(words ...string) (out string) {
+		for _, w := range words {
+			out += `{"type":"user.message","data":{"content":"` + w + `"}}` + "\n"
+		}
+		return out
+	}
+	sync := func(want int) {
+		t.Helper()
+		if got, err := st.sync(context.Background(), nil); err != nil || got.updated != want {
+			t.Fatalf("sync = %+v, %v; want %d updated", got, err, want)
+		}
+	}
+	write := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want map[string]int) {
+		t.Helper()
+		for q, n := range want {
+			if got, err := st.search(q, scope{}); err != nil || len(got) != n {
+				t.Errorf("search(%q) = %d hits, %v; want %d", q, len(got), err, n)
+			}
+		}
+	}
+	write(said("apple", "banana"))
+	sync(1)
+	write(said("cherry", "damson", "elder"))
+	sync(1)
+	sync(0)
+	check(map[string]int{"apple": 1, "banana": 1, "cherry": 1, "damson": 1, "elder": 1})
+	appendTo(t, file, said("fig"))
+	sync(1)
+	write(said("grape", "hazel", "iris", "juniper", "kiwi"))
+	sync(1)
+	check(map[string]int{"apple": 1, "cherry": 1, "fig": 1, "grape": 1, "kiwi": 1})
+
+	all, err := st.sessions(scope{})
+	if err != nil || len(all) != 3 {
+		t.Fatalf("sessions = %+v, %v", all, err)
+	}
+	for _, e := range all {
+		if e.id != "abc" {
+			t.Errorf("id = %q", e.id)
+		}
+		_, err := st.resumable(e.session)
+		if gone := err != nil && strings.Contains(err.Error(), "no longer has"); gone != (e.prompts != 5) {
+			t.Errorf("%d prompts: %v", e.prompts, err)
+		}
+	}
+}
+
 // pressResume presses o and waits for what it finds out.
 func pressResume(b *browser) {
 	if cmd := b.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o")}); cmd != nil {

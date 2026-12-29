@@ -231,7 +231,7 @@ are found through `CLAUDE_CONFIG_DIR` and `COPILOT_HOME` if those are set.
 - They hold full transcripts, **including any secrets that appeared in a
   session**. Only your user can read them, but they are not encrypted.
 - GoLLuM itself makes no network requests.
-- Archived sessions survive the agent deleting its own copy.
+- Archived sessions survive the agent deleting or rewriting its own copy.
 
 ## Limits
 

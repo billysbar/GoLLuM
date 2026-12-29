@@ -190,10 +190,17 @@ func (s *store) syncFile(path string) (updated, shrunk bool, err error) {
 	}
 	shrunk = fi.Size() < size
 	if fi.Size() > size {
-		fresh, err := io.ReadAll(io.NewSectionReader(f, size, fi.Size()-size))
+		whole, err := io.ReadAll(io.NewSectionReader(f, 0, fi.Size()))
 		if err != nil {
 			return false, false, err
 		}
+		if !bytes.HasPrefix(whole, raw) {
+			if id, err = setAside(tx, id, key); err != nil {
+				return false, false, err
+			}
+			size, indexed, raw = 0, false, nil
+		}
+		fresh := whole[size:]
 		fresh = fresh[:bytes.LastIndexByte(fresh, '\n')+1]
 		if len(fresh) > 0 {
 			var z bytes.Buffer
@@ -216,6 +223,20 @@ func (s *store) syncFile(path string) (updated, shrunk bool, err error) {
 		return false, false, err
 	}
 	return true, shrunk, tx.Commit()
+}
+
+// setAside keeps the archived copy of a session whose file the agent has rewritten,
+// and returns a new, empty one for what the file holds now. The old copy gets a path
+// that no session file has, but which still ends in the session's id.
+func setAside(tx *sql.Tx, id int64, key string) (int64, error) {
+	if _, err := tx.Exec("UPDATE sessions SET path = ? WHERE id = ?", filepath.Join("replaced", fmt.Sprint(id), key), id); err != nil {
+		return 0, err
+	}
+	res, err := tx.Exec("INSERT INTO sessions(path) VALUES(?)", key)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
 }
 
 type querier interface {
