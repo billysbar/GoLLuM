@@ -322,3 +322,18 @@ func TestLivePopup(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestOnlyOwnWindows(t *testing.T) {
+	dir := liveWorld(t, "")
+	copilotWindow(t, dir, "live", copilotAsked, true)
+	if err := os.Symlink(filepath.Join(dir, "gollum-live"), filepath.Join(dir, "gollum-link")); err != nil {
+		t.Fatal(err)
+	}
+	if got := openWindows(); len(got) != 1 || filepath.Base(filepath.Dir(got[0].sock)) != "gollum-live" {
+		t.Fatalf("%+v", got)
+	}
+	run := filepath.Join(dir, "gollum-live")
+	if !ownFolder(run, os.Getuid()) || ownFolder(run, os.Getuid()+1) || ownFolder(filepath.Join(run, "session"), os.Getuid()) {
+		t.Fatal("only a folder of the user's own counts")
+	}
+}

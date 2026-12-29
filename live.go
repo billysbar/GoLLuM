@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -121,6 +122,9 @@ func openWindows() []window {
 	files, _ := filepath.Glob(filepath.Join(globEscape(os.TempDir()), "gollum-*", "session"))
 	var out []window
 	for _, f := range files {
+		if !ownFolder(filepath.Dir(f), os.Getuid()) {
+			continue
+		}
 		b, err := os.ReadFile(f)
 		if err != nil {
 			continue
@@ -132,6 +136,17 @@ func openWindows() []window {
 		out = append(out, window{filepath.Join(filepath.Dir(f), "tmux.sock"), string(b), st.ModTime()})
 	}
 	return out
+}
+
+// ownFolder reports whether a user made a folder themselves. On Linux everyone shares
+// the temporary folder, so another user could leave a made-up window there.
+func ownFolder(dir string, uid int) bool {
+	fi, err := os.Lstat(dir)
+	if err != nil || !fi.IsDir() {
+		return false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	return ok && int(st.Uid) == uid
 }
 
 // tty is the terminal a window is shown in. It is empty for a folder left behind
