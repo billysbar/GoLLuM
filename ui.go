@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -599,11 +598,15 @@ func (m *model) pick(dir int) {
 func (m *model) say(s string) { m.flash, m.flashedAt = s, m.now() }
 
 func (m *model) copy(s, what string) {
-	if err := clipboard.WriteAll(s); err != nil {
+	sure, err := copyText(s)
+	switch {
+	case err != nil:
 		m.say("copy failed: " + oneLine(err.Error()))
-		return
+	case sure:
+		m.say("copied " + what)
+	default:
+		m.say("copied " + what + ", if your terminal allows it")
 	}
-	m.say("copied " + what)
 }
 
 func (m *model) copyReply() {

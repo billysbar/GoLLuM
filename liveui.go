@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -449,11 +448,15 @@ func (o *overviewer) resume(s liveSession) tea.Cmd {
 		if found, err := exec.LookPath("gollum"); err == nil && found == exe {
 			name = "gollum"
 		}
-		if err := clipboard.WriteAll(s.resumeCommand(name)); err != nil {
+		sure, err := copyText(s.resumeCommand(name))
+		if err != nil {
 			o.note = "copy failed: " + oneLine(err.Error())
 			return nil
 		}
 		o.told = "copied the command: paste it in a new tab to resume"
+		if !sure {
+			o.told = "copied the command, if your terminal allows it: paste it in a new tab"
+		}
 		return nil
 	}
 	c := exec.Command(exe, s.agent.bin, "--resume="+s.id)

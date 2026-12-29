@@ -36,6 +36,8 @@ model anything.
 - **macOS or Linux, not Windows.** It is developed on macOS. The tests also pass on Linux,
   but nobody has used it there yet.
 - **Going to another session's window needs iTerm2.** The rest works in any terminal.
+- **On Linux, copying** needs `xclip`, `xsel` or `wl-clipboard`, or a terminal that lets
+  programs copy (OSC 52), which also works over SSH.
 - **Copilot shows less.** It writes no recaps, and its sessions are listed as open only if
   they were started with `gollum`. Claude Code's are listed however they were started.
 
@@ -47,7 +49,8 @@ brew install --cask billysbar/tap/gollum
 
 This installs tmux too. You also need git and at least one of the two agents.
 
-Without Homebrew, install tmux 3.5+, then either:
+Without Homebrew, install tmux 3.5+ and check it with `tmux -V`: some Linux distributions,
+such as Ubuntu 24.04, have an older one. Then either:
 
 - **Download it** from the [Releases page](https://github.com/billysbar/GoLLuM/releases)
   and follow the `INSTALL.txt` inside. To check first that GitHub built the file from this
