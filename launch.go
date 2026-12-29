@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -68,6 +70,20 @@ set -g status-right-length 100
 `, k.Switch, k.Zoom, k.Hide, k.Shrink, k.Grow, a.name, change, zoomed, hints)
 }
 
+var tmuxVersion = regexp.MustCompile(`^tmux (\d+)\.(\d+)`)
+
+// tmuxTooOld reads what "tmux -V" prints. Older ones refuse part of tmuxConf. One that
+// is not a plain release, such as "tmux next-3.6" or "tmux master", is let through.
+func tmuxTooOld(v string) bool {
+	m := tmuxVersion.FindStringSubmatch(v)
+	if m == nil {
+		return false
+	}
+	major, _ := strconv.Atoi(m[1])
+	minor, _ := strconv.Atoi(m[2])
+	return major < 3 || major == 3 && minor < 5
+}
+
 func launch(a *agent, args []string) error {
 	conf, err := loadConfig()
 	if err != nil {
@@ -77,6 +93,9 @@ func launch(a *agent, args []string) error {
 		if _, err := exec.LookPath(bin); err != nil {
 			return fmt.Errorf("%s not found on PATH", bin)
 		}
+	}
+	if v, err := exec.Command("tmux", "-V").Output(); err == nil && tmuxTooOld(string(v)) {
+		return fmt.Errorf("tmux 3.5 or newer is needed, and this is %s", oneLine(clean(string(v))))
 	}
 	if conf.Archive {
 		if err := noticeArchive(); err != nil {

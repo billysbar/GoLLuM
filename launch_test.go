@@ -101,3 +101,15 @@ func TestSwitchKeyFollowsLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestTmuxTooOld(t *testing.T) {
+	for v, want := range map[string]bool{
+		"tmux 3.4\n": true, "tmux 3.3a": true, "tmux 2.9": true, "tmux 1.8": true,
+		"tmux 3.5\n": false, "tmux 3.5a": false, "tmux 3.10": false, "tmux 4.0": false,
+		"tmux next-3.4": false, "tmux master": false, "tmux openbsd-7.4": false, "": false,
+	} {
+		if got := tmuxTooOld(v); got != want {
+			t.Errorf("%q: too old = %v", v, got)
+		}
+	}
+}
