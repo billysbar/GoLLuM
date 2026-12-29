@@ -69,6 +69,8 @@ type browser struct {
 	checking bool       // whether the session to resume is open already
 	resume   *resumable // session to continue once the browser has closed
 	help     bool       // the keys are listed in place of everything else
+	forget   string     // session that "forget it?" is being asked about
+	erasing  bool       // it is being deleted
 
 	wanted entryKey // preview asked for last
 	shown  entryKey // preview in pv
@@ -375,6 +377,9 @@ func (b *browser) update(msg tea.Msg) tea.Cmd {
 		return b.loadPreview(msg.key)
 	case resumeChecked:
 		return b.resumeOrSay(msg)
+	case forgotten:
+		b.erased(msg)
+		return nil
 	case previewLoaded:
 		b.keep(msg)
 		return nil
@@ -407,6 +412,10 @@ func (b *browser) update(msg tea.Msg) tea.Cmd {
 	case tea.KeyMsg:
 		return b.press(msg)
 	case tea.MouseMsg:
+		if b.erasing {
+			return nil
+		}
+		b.forget = "" // the question is about the chosen session, which may change
 		if b.help {
 			b.help = msg.Action != tea.MouseActionPress
 			return nil
@@ -441,8 +450,22 @@ func (b *browser) press(msg tea.KeyMsg) tea.Cmd {
 		b.help = false
 		return nil
 	}
+	if b.erasing {
+		return nil // leaving now would stop it half way, and it only takes seconds
+	}
 	if !b.syncing {
 		b.note = ""
+	}
+	if id := b.forget; id != "" && msg.Type != tea.KeyCtrlC {
+		b.forget = ""
+		if s := msg.String(); s != "y" && s != "Y" {
+			return nil
+		}
+		b.erasing = true
+		return func() tea.Msg {
+			left, err := b.st.forget(id)
+			return forgotten{len(left) > 0, err}
+		}
 	}
 	switch msg.Type {
 	case tea.KeyCtrlC:
@@ -488,6 +511,8 @@ func (b *browser) press(msg tea.KeyMsg) tea.Cmd {
 		b.typing = true
 	case "o":
 		return b.resumeSession()
+	case "D":
+		b.askForget()
 	case "a":
 		if len(b.folder.exact) > 0 {
 			b.all = !b.all
@@ -507,6 +532,44 @@ func (b *browser) press(msg tea.KeyMsg) tea.Cmd {
 		b.move(len(b.rows))
 	}
 	return nil
+}
+
+// forgotten says how deleting a session went.
+type forgotten struct {
+	left bool // the agent still has its own copy
+	err  error
+}
+
+func (b *browser) askForget() {
+	key := b.key()
+	if key.session == 0 {
+		return
+	}
+	if b.syncing {
+		b.note = "wait until archiving is done, then press D again"
+		return
+	}
+	id, err := b.st.idOf(key.session)
+	if err != nil {
+		b.note = "Error: " + oneLine(err.Error())
+		return
+	}
+	b.forget = id
+}
+
+func (b *browser) erased(msg forgotten) {
+	b.erasing = false
+	b.reload()
+	b.gen++
+	b.loaded, b.recent, b.wanted = nil, nil, entryKey{}
+	switch {
+	case msg.err != nil:
+		b.note = "Error: " + oneLine(msg.err.Error())
+	case msg.left:
+		b.note = "forgotten here, but " + b.agent.name + " still has its own copy"
+	default:
+		b.note = "forgotten"
+	}
 }
 
 // resumeChecked says whether a session about to be resumed is open already.
@@ -657,6 +720,9 @@ func (b *browser) heading() string {
 	if b.syncing {
 		name += fmt.Sprintf("  archiving %d/%d", b.done.Load(), b.total.Load())
 	}
+	if b.erasing {
+		name += "  forgetting…"
+	}
 	return name
 }
 
@@ -695,6 +761,9 @@ func (b *browser) View() string {
 	}
 	if b.typing {
 		hint, more = "type to search · enter keep · esc clear", ""
+	}
+	if b.forget != "" {
+		hint = bad.Render("forget it for good? y yes · n no")
 	}
 	if lw == b.w {
 		if other != "" && !b.typing {

@@ -67,6 +67,7 @@ The [Gollum wiki](https://github.com/gollum/gollum) also installs a command call
 | `gollum live` | Every open session, those that need you first, then recently closed ones |
 | `gollum browse`, `gollum copilot browse` | Browse, search and resume archived sessions |
 | `gollum sync`, `gollum copilot sync` | Update the archive now |
+| `gollum forget <session id>`, `gollum copilot forget <session id>` | Delete one session from the archive, after asking |
 | `gollum view <file.jsonl>` | Open one session file |
 | `gollum --help`, `gollum --version` | List these commands, or say which version this is |
 
@@ -173,6 +174,7 @@ These work in the list:
 | `Space` `b`, or the wheel over it | Scroll the preview |
 | `o` | Resume it live in its original folder, or go to its window if it is already open; also works while reading it |
 | `/` | Search prompts and output, in this folder or all of them |
+| `D` | Forget it: delete it from the archive, after asking |
 | `Esc` | Clear the search, or go back to the list from a session |
 | `?` | List these keys |
 | `q` | Quit |
@@ -230,11 +232,16 @@ are found through `CLAUDE_CONFIG_DIR` and `COPILOT_HOME` if those are set.
 ## Your data
 
 - Archives live in `~/.local/share/gollum/`: `history.db` for Claude Code and
-  `history-copilot.db` for Copilot. Delete a file to forget that history. Pane
+  `history-copilot.db` for Copilot. Delete a file to forget all of that history. Pane
   sizes are kept beside them in `layout.json`, and the last list of open Claude Code
   sessions in `live.json`. Your notes are in `notes.json`.
 - They hold full transcripts, **including any secrets that appeared in a
   session**. Only your user can read them, but they are not encrypted.
+- To forget one session, for example because a password got into it, find it in
+  `gollum browse` and press `D`. That erases its text and your note on it from GoLLuM's
+  files, and it is never archived again, even if you resume it. The agent's own copy is
+  left alone: you are told if there is one, and `gollum forget` says where. Backups of
+  the archive are not touched either.
 - GoLLuM itself makes no network requests.
 - Archived sessions survive the agent deleting or rewriting its own copy.
 

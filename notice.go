@@ -14,7 +14,8 @@ after the agent has deleted its own.
 
   - The copies hold everything in a session, including any secrets that appeared in it.
   - They are kept in %s, on this computer only. Other users cannot
-    read them, but they are not encrypted. Delete that folder to forget them.
+    read them, but they are not encrypted. Delete that folder to forget them all, or press D
+    in "gollum browse" to forget one.
   - To keep none while you work, put {"archive": false} in
     %s. "gollum browse" and "gollum sync" still make them.
 `

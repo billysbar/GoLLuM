@@ -20,9 +20,10 @@ gollum browse               browse, search and resume archived sessions
 gollum sync                 update the archive now
 gollum live                 every open session, those that need you first; also F7
 
-gollum copilot [args...]    the first three for Copilot CLI, with its own archive
-gollum copilot browse
-gollum copilot sync
+gollum forget <session id>  delete one session from the archive; also D in browse
+
+gollum copilot [args...]    the same for Copilot CLI, with its own archive
+gollum copilot browse       (also sync and forget)
 
 gollum view <file.jsonl>    open one session file from either
 gollum --version            the version of GoLLuM, not of the agent
@@ -72,6 +73,12 @@ func run(args []string) error {
 			return runBrowser(a)
 		}
 		return syncNow(a)
+	}
+	if args[0] == "forget" {
+		if len(args) != 2 {
+			return errors.New("usage: gollum [claude|copilot] forget <session id>, or press D in gollum browse")
+		}
+		return forgetSession(a, args[1], os.Stdin, os.Stdout)
 	}
 	// Only a typed "copilot" hands every argument to Copilot: the panes run
 	// this binary again with internal commands and inherit GOLLUM_AGENT.

@@ -168,6 +168,9 @@ func (s *store) syncFile(path string) (updated, shrunk bool, err error) {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, false, err
 	}
+	if size == forgottenSize {
+		return false, false, nil
+	}
 	if err == nil && indexed && fi.Size() <= size {
 		return false, fi.Size() < size, nil
 	}
@@ -183,6 +186,9 @@ func (s *store) syncFile(path string) (updated, shrunk bool, err error) {
 	// Read again under the write lock: another gollum may have got here first.
 	if err := tx.QueryRow(state, key).Scan(&id, &size, &indexed); err != nil {
 		return false, false, err
+	}
+	if size == forgottenSize {
+		return false, false, nil
 	}
 	raw, err := loadRaw(tx, id)
 	if err != nil {
@@ -225,11 +231,14 @@ func (s *store) syncFile(path string) (updated, shrunk bool, err error) {
 	return true, shrunk, tx.Commit()
 }
 
+// replaced is the folder that old copies are filed under. No agent uses it.
+const replaced = "replaced"
+
 // setAside keeps the archived copy of a session whose file the agent has rewritten,
 // and returns a new, empty one for what the file holds now. The old copy gets a path
 // that no session file has, but which still ends in the session's id.
 func setAside(tx *sql.Tx, id int64, key string) (int64, error) {
-	if _, err := tx.Exec("UPDATE sessions SET path = ? WHERE id = ?", filepath.Join("replaced", fmt.Sprint(id), key), id); err != nil {
+	if _, err := tx.Exec("UPDATE sessions SET path = ? WHERE id = ?", filepath.Join(replaced, fmt.Sprint(id), key), id); err != nil {
 		return 0, err
 	}
 	res, err := tx.Exec("INSERT INTO sessions(path) VALUES(?)", key)
@@ -266,13 +275,19 @@ func loadRaw(q querier, id int64) ([]byte, error) {
 	return out.Bytes(), rows.Err()
 }
 
+func dropTurns(tx *sql.Tx, id int64) error {
+	first := id * turnsPerRowID
+	_, err := tx.Exec("DELETE FROM turns WHERE rowid >= ? AND rowid < ?", first, first+turnsPerRowID)
+	return err
+}
+
 func index(tx *sql.Tx, id int64, raw []byte) error {
 	var tr transcript
 	tr.addAll(raw)
-	first := id * turnsPerRowID
-	if _, err := tx.Exec("DELETE FROM turns WHERE rowid >= ? AND rowid < ?", first, first+turnsPerRowID); err != nil {
+	if err := dropTurns(tx, id); err != nil {
 		return err
 	}
+	first := id * turnsPerRowID
 	ins, err := tx.Prepare("INSERT INTO turns(rowid, prompt, body, at) VALUES(?,?,?,?)")
 	if err != nil {
 		return err

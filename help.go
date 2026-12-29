@@ -11,6 +11,7 @@ var browseKeys = []keyHelp{
 	{"/", "search prompts and output"},
 	{"Esc", "clear the search"},
 	{"a", "this folder, or all folders"},
+	{"D", "forget it: delete it from the archive"},
 	{"Space b", "scroll the preview"},
 	{"q", "quit"},
 }
