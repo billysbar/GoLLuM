@@ -120,7 +120,7 @@ after `gollum` to choose, as in `gollum copilot browse`.
 
 | Command | |
 |---|---|
-| `gollum [args...]` | Start the agent. Arguments are passed on to it |
+| `gollum [args...]` | Start the agent. Arguments are passed on to it, and those that only print something, such as `-p`, run without a history |
 | `gollum live` | List every open session, then recently closed ones |
 | `gollum browse` | Browse, search and resume archived sessions |
 | `gollum sync` | Update the archive now |
@@ -259,6 +259,12 @@ through `CLAUDE_CONFIG_DIR` and `COPILOT_HOME` if those are set.
 - A resumed Copilot session appears after your next prompt, not immediately.
 - Replies appear in finished chunks, not word by word.
 - Subagent conversations are not shown.
+
+## If something does not work
+
+Start `gollum` with `GOLLUM_DEBUG=1`, make it happen again, and look in
+`~/.local/share/gollum/debug.log`. It says what failed, with no text from your sessions, but
+it can name your folders. Then [open an issue](https://github.com/billysbar/GoLLuM/issues).
 
 ## Develop
 

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -117,9 +118,21 @@ func sendAndClose(prompt string) error {
 		"resize-pane -Z -t "+agentPane)
 }
 
+// tmuxArgs keeps tmux from taking an argument that ends in ";" for the end of the
+// command, and what follows for another one. It does so even without a shell.
+func tmuxArgs(args ...string) []string {
+	out := slices.Clone(args)
+	for i, a := range out {
+		if s, ok := strings.CutSuffix(a, ";"); ok {
+			out[i] = s + `\;`
+		}
+	}
+	return out
+}
+
 // tmux runs a command in the tmux this runs in.
 func tmux(stdin string, args ...string) error {
-	c := exec.Command("tmux", args...)
+	c := exec.Command("tmux", tmuxArgs(args...)...)
 	c.Stdin = strings.NewReader(stdin)
 	if out, err := c.CombinedOutput(); err != nil {
 		return fmt.Errorf("%s: %s", args[0], strings.TrimSpace(string(out)))

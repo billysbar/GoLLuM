@@ -116,11 +116,14 @@ func launch(a *agent, args []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := exec.LookPath("tmux"); err != nil {
-		return errors.New("tmux not found on PATH: install version 3.5 or newer")
-	}
 	if err := a.installed(); err != nil {
 		return err
+	}
+	if a.printsAndExits(args) || !term.IsTerminal(os.Stdout.Fd()) {
+		return runPlain(a, args)
+	}
+	if _, err := exec.LookPath("tmux"); err != nil {
+		return errors.New("tmux not found on PATH: install version 3.5 or newer")
 	}
 	if v, err := exec.Command("tmux", "-V").Output(); err == nil && tmuxTooOld(string(v)) {
 		return fmt.Errorf("tmux 3.5 or newer is needed, and this is %s", oneLine(clean(string(v))))
@@ -138,6 +141,7 @@ func launch(a *agent, args []string) error {
 	if err != nil {
 		return err
 	}
+	removeLeftovers(time.Now())
 	dir, err := os.MkdirTemp("", "gollum-") // created 0700
 	if err != nil {
 		return err
@@ -157,8 +161,8 @@ func launch(a *agent, args []string) error {
 	}
 
 	sock := filepath.Join(dir, "tmux.sock")
-	tmux := func(args ...string) *exec.Cmd {
-		c := exec.Command("tmux", append([]string{"-S", sock, "-f", confFile}, args...)...)
+	private := func(args ...string) *exec.Cmd {
+		c := exec.Command("tmux", append([]string{"-S", sock, "-f", confFile}, tmuxArgs(args...)...)...)
 		// Allow launching from inside another tmux.
 		for _, kv := range os.Environ() {
 			if !strings.HasPrefix(kv, "TMUX=") && !strings.HasPrefix(kv, "TMUX_PANE=") {
@@ -167,10 +171,10 @@ func launch(a *agent, args []string) error {
 		}
 		return c
 	}
-	defer tmux("kill-server").Run() // no-op if it has already exited
+	defer private("kill-server").Run() // no-op if it has already exited
 
 	output := func(args ...string) (string, error) {
-		out, err := tmux(args...).CombinedOutput()
+		out, err := private(args...).CombinedOutput()
 		if err != nil {
 			return "", fmt.Errorf("tmux %s: %s", args[0], strings.TrimSpace(string(out)))
 		}
@@ -231,7 +235,7 @@ func launch(a *agent, args []string) error {
 	if conf.Archive {
 		finish = archiveInBackground(a, state)
 	}
-	attach := tmux("attach-session", "-t", "gollum")
+	attach := private("attach-session", "-t", "gollum")
 	attach.Stdin, attach.Stdout, attach.Stderr = os.Stdin, os.Stdout, os.Stderr
 	attachErr := attach.Run()
 	// Still there only if the terminal was closed. Otherwise this has been done.
@@ -243,6 +247,33 @@ func launch(a *agent, args []string) error {
 		fmt.Fprintln(os.Stderr, "gollum: some history was not archived:", err)
 	}
 	return attachErr
+}
+
+var windowFolder = regexp.MustCompile(`^gollum-\d+$`)
+
+// removeLeftovers deletes the folders of windows that were killed before they could do so,
+// as the agent's settings in them may hold secrets. It takes only the user's own, a day
+// old, that hold what launch puts there and whose tmux is gone.
+func removeLeftovers(now time.Time) {
+	files, _ := filepath.Glob(filepath.Join(globEscape(os.TempDir()), "gollum-*", "tmux.conf"))
+	for _, f := range files {
+		dir := filepath.Dir(f)
+		st, err := os.Stat(f)
+		if err != nil || now.Sub(st.ModTime()) < 24*time.Hour || !windowFolder.MatchString(filepath.Base(dir)) || !ownFolder(dir, os.Getuid()) {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		err = exec.CommandContext(ctx, "tmux", "-S", filepath.Join(dir, "tmux.sock"), "has-session").Run()
+		slow := ctx.Err() != nil
+		cancel()
+		var exit *exec.ExitError
+		if slow || !errors.As(err, &exit) {
+			continue // it answered, or there is no telling
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			debugf("leftover window: %v", err)
+		}
+	}
 }
 
 // minBoth is the least height at which a window starts with the history open.
@@ -313,6 +344,15 @@ func archiveInBackground(a *agent, state string) func() error {
 		_, _, err = st.syncFile(string(path))
 		return err
 	}
+}
+
+// runPlain runs the agent by itself, for what has no session to show. Inside tmux its
+// output would be gone as soon as it ended.
+func runPlain(a *agent, args []string) error {
+	c := exec.Command(a.bin, args...)
+	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+	signal.Notify(make(chan os.Signal, 1), os.Interrupt, syscall.SIGQUIT) // for the agent to handle
+	return c.Run()
 }
 
 // runAgent keeps the pane open if the agent fails straight away, so the reason

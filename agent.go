@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -20,6 +21,7 @@ type agent struct {
 	home     string // relative to the user's home directory
 	sessions string // directory of session files, inside home
 	patterns []string
+	commands []string // its subcommands, none of which is a session to show here
 	// inject returns arguments that make the agent run hook, a shell command,
 	// whenever a session starts. Nothing outside dir may be changed.
 	inject func(dir, hook string, args []string) ([]string, error)
@@ -29,14 +31,18 @@ var claude = &agent{
 	name: "Claude Code", bin: "claude", db: "history.db",
 	homeEnv: "CLAUDE_CONFIG_DIR", home: ".claude", sessions: "projects",
 	patterns: []string{"*/*.jsonl"}, // subagent files sit deeper
-	inject:   injectClaude,
+	commands: []string{"agents", "attach", "auth", "auto-mode", "doctor", "gateway", "import", "install", "logs", "mcp",
+		"plugin", "plugins", "purge", "respawn", "rm", "setup-token", "stop", "kill", "ultrareview", "update", "upgrade"},
+	inject: injectClaude,
 }
 
 var copilot = &agent{
 	name: "Copilot", bin: "copilot", db: "history-copilot.db",
 	homeEnv: "COPILOT_HOME", home: ".copilot", sessions: "session-state",
 	patterns: []string{"*/events.jsonl", "*.jsonl"}, // the second is an older layout
-	inject:   injectCopilot,
+	commands: []string{"app", "login", "help", "init", "config", "update", "version", "workflow", "sessions", "memories",
+		"plugin", "mcp", "skill", "instruction", "lsp", "sandbox", "completion"},
+	inject: injectCopilot,
 }
 
 func agentByBin(bin string) (*agent, error) {
@@ -59,6 +65,23 @@ func (a *agent) installed() error {
 		}
 	}
 	return fmt.Errorf("%s not found on PATH: install %s first", a.bin, a.name)
+}
+
+// printsAndExits reports arguments that make the agent answer and end, rather than start
+// a session. A prompt of one word that is also a subcommand is one to the agent as well.
+func (a *agent) printsAndExits(args []string) bool {
+	if len(args) > 0 && slices.Contains(a.commands, args[0]) {
+		return true
+	}
+	for _, arg := range args {
+		switch flag, _, _ := strings.Cut(arg, "="); flag {
+		case "--":
+			return false
+		case "-p", "--print", "--prompt", "-h", "--help", "-v", "--version", "--bg", "--background", "--acp":
+			return true
+		}
+	}
+	return false
 }
 
 func (a *agent) root() (string, error) {

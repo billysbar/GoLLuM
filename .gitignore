@@ -6,3 +6,9 @@
 /dist/
 /PROGRESS.md
 /build/
+/.claude/
+/*-CRITICAL-ANALYSIS.md
+.env*
+*.pem
+*.key
+*.p12

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSettingsAreMerged(t *testing.T) {
@@ -119,10 +121,7 @@ func TestTmuxTooOld(t *testing.T) {
 
 // Asks a real tmux which hints it shows beside what is on the left.
 func TestHintsFitTheWindow(t *testing.T) {
-	v, err := exec.Command("tmux", "-V").Output()
-	if err != nil || tmuxTooOld(string(v)) {
-		t.Skip("needs tmux 3.5")
-	}
+	needTmux(t)
 	dir, err := os.MkdirTemp("", "g") // t.TempDir is too long for a socket
 	if err != nil {
 		t.Fatal(err)
@@ -199,10 +198,7 @@ func TestHistoryOpen(t *testing.T) {
 
 // Asks a real tmux how it shares out the lines of a window that changes size.
 func TestKeepShare(t *testing.T) {
-	v, err := exec.Command("tmux", "-V").Output()
-	if err != nil || tmuxTooOld(string(v)) {
-		t.Skip("needs tmux 3.5")
-	}
+	needTmux(t)
 	dir, err := os.MkdirTemp("", "g") // t.TempDir is too long for a socket
 	if err != nil {
 		t.Fatal(err)
@@ -275,10 +271,7 @@ func TestLoadLayout(t *testing.T) {
 
 // Asks a real tmux whether the history is open, after the keys that change it.
 func TestRememberHistory(t *testing.T) {
-	v, err := exec.Command("tmux", "-V").Output()
-	if err != nil || tmuxTooOld(string(v)) {
-		t.Skip("needs tmux 3.5")
-	}
+	needTmux(t)
 	dir, err := os.MkdirTemp("", "g") // t.TempDir is too long for a socket
 	if err != nil {
 		t.Fatal(err)
@@ -344,5 +337,211 @@ func TestMissingAgent(t *testing.T) {
 	}
 	if err := copilot.installed(); err != nil {
 		t.Error(err)
+	}
+}
+
+// needTmux skips a test without a tmux that GoLLuM can use, except in CI, where nobody
+// would notice.
+func needTmux(t *testing.T) {
+	t.Helper()
+	v, err := exec.Command("tmux", "-V").Output()
+	if err == nil && !tmuxTooOld(string(v)) {
+		return
+	}
+	if os.Getenv("CI") != "" {
+		t.Fatalf("needs tmux 3.5: %q, %v", v, err)
+	}
+	t.Skip("needs tmux 3.5")
+}
+
+func TestPrintsAndExits(t *testing.T) {
+	for _, tc := range []struct {
+		a    *agent
+		args string
+		want bool
+	}{
+		{claude, "", false}, {claude, "fix the bug", false}, {claude, "--resume=x", false}, {claude, "-- -p", false},
+		{claude, "-p hello", true}, {claude, "hello --print", true}, {claude, "mcp list", true}, {claude, "--model x --version", true},
+		{claude, "explain mcp", false}, {claude, "login", false}, {copilot, "login", true}, {copilot, "--prompt=x", true},
+	} {
+		if got := tc.a.printsAndExits(strings.Fields(tc.args)); got != tc.want {
+			t.Errorf("%s %q: %v", tc.a.bin, tc.args, got)
+		}
+	}
+}
+
+func TestInject(t *testing.T) {
+	dir := t.TempDir()
+	args, err := injectClaude(dir, "the hook", []string{"--settings", `{"model":"x"}`, "hello"})
+	if err != nil || len(args) != 3 || args[0] != "--settings" || args[2] != "hello" {
+		t.Fatalf("%q, %v", args, err)
+	}
+	const start = `"hooks":[{"command":"the hook","type":"command"}]`
+	if b, _ := os.ReadFile(args[1]); !strings.Contains(string(b), `"SessionStart":[{`+start) || !strings.Contains(string(b), `"model":"x"`) {
+		t.Errorf("settings = %s", b)
+	}
+	if st, err := os.Stat(args[1]); err != nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("others can read the settings: %v, %v", st.Mode(), err)
+	}
+
+	args, err = injectCopilot(dir, "the hook", []string{"hello"})
+	if err != nil || len(args) != 3 || args[0] != "--plugin-dir" || args[2] != "hello" {
+		t.Fatalf("%q, %v", args, err)
+	}
+	b, _ := os.ReadFile(filepath.Join(args[1], "hooks.json"))
+	const run = `[{"bash":"the hook","type":"command"}]`
+	if want := `{"hooks":{"sessionStart":` + run + `,"userPromptSubmitted":` + run + `},"version":1}`; string(b) != want {
+		t.Errorf("hooks = %s", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(args[1], "plugin.json")); !strings.Contains(string(b), `"hooks":"hooks.json"`) {
+		t.Errorf("plugin = %s", b)
+	}
+}
+
+func TestRemoveLeftovers(t *testing.T) {
+	dir := liveWorld(t, "")
+	script(t, "tmux", `[ -e "$(dirname "$2")/alive" ]`)
+	now := time.Now()
+	for name, files := range map[string]string{"gollum-1": "tmux.conf settings.json", "gollum-2": "tmux.conf alive", "gollum-3": "mine", "gollum-notes": "tmux.conf", "gollum-4": "tmux.conf"} {
+		if err := os.MkdirAll(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range strings.Fields(files) {
+			path := filepath.Join(dir, name, f)
+			appendTo(t, path, "x")
+			if old := now.Add(-25 * time.Hour); name != "gollum-4" {
+				if err := os.Chtimes(path, old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	removeLeftovers(now)
+	left, _ := filepath.Glob(filepath.Join(dir, "gollum-*"))
+	for i := range left {
+		left[i] = filepath.Base(left[i])
+	}
+	if got := strings.Join(left, " "); got != "gollum-2 gollum-3 gollum-4 gollum-notes" {
+		t.Errorf("left: %s", got)
+	}
+}
+
+// Starts the real program in a real tmux, with a stand-in for the agent.
+func TestLaunch(t *testing.T) {
+	needTmux(t)
+	dir, err := os.MkdirTemp("", "g") // t.TempDir is too long for a socket
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	for _, d := range []string{"bin", "work", "config/gollum"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exe := filepath.Join(dir, "bin", "gollum")
+	if out, err := exec.Command("go", "build", "-o", exe, ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	appendTo(t, filepath.Join(dir, "config/gollum/config.json"), `{"archive":false}`)
+	stub := `#!/bin/sh
+case $1 in
+agents) echo '[]'; exit;;
+-p) echo "answer to $2"; exit 3;;
+esac
+cp "$2" "$STUB/settings.json"
+shift 2
+for a; do printf '%s\n' "<$a>"; done >"$STUB/args.part"
+mv "$STUB/args.part" "$STUB/args"
+while [ ! -e "$STUB/stop" ]; do sleep 0.05; done
+`
+	if err := os.WriteFile(filepath.Join(dir, "bin", "claude"), []byte(stub), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range map[string]string{
+		"PATH": filepath.Join(dir, "bin") + ":" + os.Getenv("PATH"), "TMPDIR": dir, "STUB": dir, "TMUX": "", "TMUX_PANE": "",
+		"XDG_CONFIG_HOME": filepath.Join(dir, "config"), "XDG_DATA_HOME": filepath.Join(dir, "data"), "GOLLUM_AGENT": "",
+		"CLAUDE_CONFIG_DIR": filepath.Join(dir, "agent"), "COPILOT_HOME": filepath.Join(dir, "copilot"), "GOLLUM_DEBUG": "1",
+	} {
+		t.Setenv(k, v)
+	}
+
+	if out, err := exec.Command("git", "init", "-q", "-b", "trunk", filepath.Join(dir, "work")).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	appendTo(t, filepath.Join(dir, "work", "new"), "")
+
+	out, err := exec.Command(exe, "-p", "a question").Output()
+	var exit *exec.ExitError
+	if string(out) != "answer to a question\n" || !errors.As(err, &exit) || exit.ExitCode() != 3 {
+		t.Errorf("without a session: %q, %v", out, err)
+	}
+
+	terminal := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("tmux", append([]string{"-S", filepath.Join(dir, "outer"), "-f", "/dev/null"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("tmux %q: %v: %s", args, err, out)
+		}
+		return string(out)
+	}
+	wait := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(15 * time.Second); !ok(); time.Sleep(50 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("%s; the screen shows:\n%s", what, terminal("capture-pane", "-p", "-t", "o"))
+			}
+		}
+	}
+	sent := []string{"fix this;", "--model", "x", ";", `a\;`, "", "two words", "#{pid} $HOME 'q'", "new-window;"}
+	line := shellQuote(exe)
+	for _, a := range sent {
+		line += " " + shellQuote(a)
+	}
+	appendTo(t, filepath.Join(dir, "run.sh"), "cd "+shellQuote(filepath.Join(dir, "work"))+" && "+line+"\necho ended $?\nsleep 60\n")
+	terminal("new-session", "-d", "-s", "o", "-x", "120", "-y", "40", "sh", filepath.Join(dir, "run.sh"))
+	defer terminal("kill-server")
+
+	var got []byte
+	wait("the agent did not start", func() bool { got, err = os.ReadFile(filepath.Join(dir, "args")); return err == nil })
+	if want := "<" + strings.Join(sent, ">\n<") + ">\n"; string(got) != want {
+		t.Errorf("the agent was given\n%s, want\n%s", got, want)
+	}
+	screen := func(s string) func() bool {
+		return func() bool { return strings.Contains(terminal("capture-pane", "-p", "-t", "o"), s) }
+	}
+	wait("no history above the agent", screen("Your prompts and their replies"))
+	wait("no branch in the status bar", screen("work trunk"))
+	if screen("file changed")() {
+		t.Error("looked for changes before the agent had started in the folder")
+	}
+
+	// What the agent does when a session starts.
+	var settings struct {
+		Hooks struct {
+			SessionStart []struct{ Hooks []struct{ Command string } }
+		}
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "settings.json"))
+	if err := json.Unmarshal(b, &settings); err != nil {
+		t.Fatal(err)
+	}
+	session := filepath.Join(dir, "s.jsonl")
+	appendTo(t, session, `{"type":"user","timestamp":"2026-01-02T10:00:00Z","message":{"content":"a first prompt"}}`+"\n")
+	hook := exec.Command("sh", "-c", settings.Hooks.SessionStart[0].Hooks[0].Command)
+	hook.Stdin = strings.NewReader(`{"transcript_path":"` + session + `"}`)
+	if out, err := hook.CombinedOutput(); err != nil || len(out) > 0 {
+		t.Fatalf("hook: %v: %s", err, out)
+	}
+	wait("the history does not show the session", screen("a first prompt"))
+	wait("changes are not counted", screen("1 file changed"))
+	if b, _ := os.ReadFile(filepath.Join(dir, "data/gollum/debug.log")); !strings.Contains(string(b), " _hook: Claude Code reported a session") {
+		t.Errorf("debug log = %q", b)
+	}
+
+	appendTo(t, filepath.Join(dir, "stop"), "")
+	wait("it did not end with the agent", screen("ended 0"))
+	if left, _ := filepath.Glob(filepath.Join(dir, "gollum-*")); len(left) > 0 {
+		t.Errorf("left behind: %v", left)
 	}
 }
