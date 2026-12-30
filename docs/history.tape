@@ -24,7 +24,7 @@ Sleep 3s
 Show
 Sleep 1500ms
 
-# The history opens at the last prompt. Go up through the others.
+# The history is at the last prompt. Move into it and go up through the others.
 Alt+h
 Sleep 2500ms
 Up
@@ -61,5 +61,7 @@ Enter
 Sleep 1500ms
 Escape
 Sleep 1s
+
+# Back to the agent, which gets the whole window.
 Alt+h
 Sleep 1500ms

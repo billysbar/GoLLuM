@@ -176,6 +176,79 @@ func TestHintsFitTheWindow(t *testing.T) {
 	}
 }
 
+func TestHistoryOpen(t *testing.T) {
+	for _, tc := range []struct {
+		split, closed bool
+		width, height int
+		want          bool
+	}{
+		{false, false, 80, 50, true}, {false, true, 80, 50, false},
+		{false, false, 80, minBoth - 1, false}, {false, false, minListW + minOutW - 1, 50, false},
+		{false, false, 0, 0, false}, {true, true, 40, 10, true},
+	} {
+		if got := historyOpen(config{Split: tc.split}, layout{HistoryClosed: tc.closed}, tc.width, tc.height); got != tc.want {
+			t.Errorf("%+v: open = %v", tc, got)
+		}
+	}
+}
+
+// Asks a real tmux whether the history is open, after the keys that change it.
+func TestRememberHistory(t *testing.T) {
+	v, err := exec.Command("tmux", "-V").Output()
+	if err != nil || tmuxTooOld(string(v)) {
+		t.Skip("needs tmux 3.5")
+	}
+	dir, err := os.MkdirTemp("", "g") // t.TempDir is too long for a socket
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	t.Setenv("XDG_DATA_HOME", dir)
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("tmux", append([]string{"-S", filepath.Join(dir, "sock"), "-f", "/dev/null"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("tmux %q: %v: %s", args, err, out)
+		}
+		return string(out)
+	}
+	run("new-session", "-d", "-s", "gollum", "-y", "40", "sleep 60")
+	defer run("kill-server")
+	run("split-window", "-t", "gollum", "sleep 60")
+	if err := (layout{AgentPct: 60, ListPct: 40}).save(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, began string
+		do          []string
+		closed      bool
+	}{
+		{"left open", "open", nil, false},
+		{"closed", "open", []string{"resize-pane", "-Z", "-t", agentPane}, true},
+		{"began closed, as in a small window", "closed", nil, true},
+		{"history zoomed", "closed", []string{"select-pane", "-t", "gollum:.0", ";", "resize-pane", "-Z", "-t", "gollum:.0"}, false},
+		{"history open", "closed", []string{"resize-pane", "-Z", "-t", "gollum:.0"}, false},
+	} {
+		run("set-option", "-g", "@history_began", tc.began)
+		if tc.do != nil {
+			run(tc.do...)
+		}
+		rememberHistory(run("display-message", "-p", "-t", agentPane, historyState))
+		if got, want := loadLayout(), (layout{60, 40, tc.closed}); got != want {
+			t.Errorf("%s: %+v, want %+v", tc.name, got, want)
+		}
+	}
+	// The agent's window without a history says nothing about it.
+	run("set-option", "-g", "@history_began", "open")
+	run("select-pane", "-t", agentPane)
+	run("kill-pane", "-t", "gollum:.0")
+	rememberHistory(run("display-message", "-p", "-t", "gollum", historyState))
+	rememberHistory("")
+	if loadLayout().HistoryClosed {
+		t.Error("remembered without a history")
+	}
+}
+
 func TestMissingAgent(t *testing.T) {
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)

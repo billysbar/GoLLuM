@@ -15,7 +15,7 @@ import (
 
 const usage = `GoLLuM is Go + LLM: remember where you were in every AI coding session.
 
-gollum [args...]            start Claude Code with its history on F2
+gollum [args...]            start Claude Code with its history above it
 gollum browse               browse, search and resume archived sessions
 gollum sync                 update the archive now
 gollum live                 every open session, those that need you first; also F7

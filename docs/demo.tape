@@ -10,7 +10,8 @@ Set Framerate 12
 Set Theme "Catppuccin Mocha"
 Set TypingSpeed 60ms
 
-# A real session. The status bar names its repo, and nothing needs you yet.
+# A real session, with its history still empty. The status bar names its repo, and nothing
+# needs you yet.
 Hide
 Type "cd $DEMO_PROJECT && clear && gollum --model haiku --permission-mode default --setting-sources project --strict-mcp-config --tools Read"
 Enter
@@ -24,12 +25,12 @@ Enter
 Wait+Screen@20s /file changed(.|\n)*F7 sessions/
 Sleep 3s
 Show
-Sleep 500ms
+Sleep 2500ms
 Type "what does greet.py do? one line"
 Sleep 400ms
 Enter
 Wait+Screen@30s /done [0-9]/
-Sleep 1s
+Sleep 2s
 
 # Another session stops to ask something, and the bar says so within seconds.
 Hide

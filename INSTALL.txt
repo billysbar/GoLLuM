@@ -21,7 +21,7 @@ Install
   "No such xattr" just means there was nothing to clear.
 
 Use
-    gollum               start Claude Code with its history on F2
+    gollum               start Claude Code with its history above it
     gollum copilot       the same for Copilot CLI
     gollum live          every open session, those that need you first
     gollum browse        browse and search every archived session
@@ -29,9 +29,8 @@ Use
 
   On a Mac, hold Fn as well if these keys change the brightness or the music instead.
   F7 lists every open session, with its repo and where it had got to.
-  F2 opens the history and closes it again. F4 shows it above while you go on typing
-  to the agent. Ctrl-C twice exits. To always keep the history open above the agent,
-  put {"split": true} in ~/.config/gollum/config.json.
+  The history of your prompts is above the agent. F4 closes it, or opens it again, and
+  the next start is as you left it. F2 moves into it, and back. Ctrl-C twice exits.
 
 Your data
   GoLLuM makes no network requests of its own. It archives full transcripts,

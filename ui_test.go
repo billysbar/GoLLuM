@@ -247,6 +247,35 @@ func TestHintWithoutFocus(t *testing.T) {
 	}
 }
 
+func TestWelcome(t *testing.T) {
+	var c config
+	c.Keys.Switch, c.Keys.Hide, c.Keys.Live = "M-h", "F4", "F7"
+	if s := ansi.Strip(welcome(c, true)); !strings.Contains(s, "M-h  come here") || !strings.Contains(s, "Hold Fn") {
+		t.Fatal(s)
+	}
+	if s := welcome(c, false); strings.Contains(s, "Hold Fn") {
+		t.Fatal("only a Mac needs Fn")
+	}
+	c.Keys.Hide, c.Keys.Live = "M-x", "M-l"
+	if s := welcome(c, true); strings.Contains(s, "Hold Fn") {
+		t.Fatal("no function keys are used")
+	}
+	m := newModel(transcript{}, "dark")
+	m.state, m.welcome = "x", welcome(c, false)
+	for _, size := range [][2]int{{120, 14}, {minListW + minOutW, 6}} {
+		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		checkFrame(t, m.View(), size[0], size[1])
+		if v := ansi.Strip(m.View()); !strings.Contains(v, "Your prompts and") {
+			t.Fatalf("%v:\n%s", size, v)
+		}
+	}
+	m.tr.addAll([]byte(`{"type":"user","timestamp":"2026-01-02T10:00:00Z","message":{"content":"fix it"}}`))
+	m.render(true)
+	if v := ansi.Strip(m.View()); strings.Contains(v, "Your prompts and") || !strings.Contains(v, "fix it") {
+		t.Fatalf("it should go away at the first prompt:\n%s", v)
+	}
+}
+
 func TestCopyIncludesPrompt(t *testing.T) {
 	reply := []item{{kind: itemText, text: "one"}, {kind: itemTool, text: "ls"}, {kind: itemText, text: "two"}}
 	for _, c := range []struct {

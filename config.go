@@ -62,8 +62,9 @@ func loadConfig() (config, error) {
 
 // layout is remembered between launches.
 type layout struct {
-	AgentPct int `json:"agent_pct"`
-	ListPct  int `json:"list_pct"`
+	AgentPct      int  `json:"agent_pct"`
+	ListPct       int  `json:"list_pct"`
+	HistoryClosed bool `json:"history_closed"` // the agent had the whole window
 }
 
 func loadLayout() layout {

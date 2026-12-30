@@ -3,8 +3,8 @@
 # "demo.sh copilot". Needs vhs, tmux, git, python3 and a signed-in Claude Code, or for the
 # last one a signed-in Copilot CLI.
 # The window is a real session in a new folder, so it uses a little quota, except for
-# history, which resumes a made-up one and asks nothing. The other sessions are made up. Look through the result before publishing it: the agent's own
-# window is in the picture.
+# history, which resumes a made-up one and asks nothing. The other sessions are made up.
+# Look through the result before publishing it: the agent's own window is in the picture.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tape=${1:-demo}
@@ -15,12 +15,15 @@ mkdir "$repos" # fails rather than touching a folder that exists
 work=$(mktemp -d)
 resumed=
 trap 'rm -rf "$work" "$repos"; [ -z "$resumed" ] || { rm -f "$resumed"; rmdir "${resumed%/*}" 2>/dev/null; }' EXIT
-mkdir -p "$work/bin" "$work/config/gollum" "$work/agent" "$work/copilot" "$work/tmp"
+mkdir -p "$work/bin" "$work/config/gollum" "$work/data/gollum" "$work/agent" "$work/copilot" "$work/tmp"
 
 go build -o "$work/bin/gollum" .
 
 # Keeps the real session out of the demo archive.
 echo '{"archive": false}' >"$work/config/gollum/config.json"
+if [ "$tape" = copilot ]; then # it is about the agent and the list
+	echo '{"history_closed": true}' >"$work/data/gollum/layout.json"
+fi
 
 # vhs cannot press F2 or F7, so Alt-H and Alt-L do the same in the recording. Alt-N
 # makes another session need you, for a tape that begins without one.

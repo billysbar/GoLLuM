@@ -8,7 +8,7 @@ You have several Claude Code or GitHub Copilot CLI sessions open, in different r
 You want to know what each one is doing, how far it has got, and which one is waiting
 for you. GoLLuM is a terminal tool, written in Go, that tells you:
 
-![While you work, "1 other needs you" appears in the status bar. F7 lists every open session with its repo, branch and a recap of its goal and next step, starting at the one that needs you: it wants to run npm publish. A note is written on another.](docs/demo.gif)
+![A new session starts with its history open above the agent, and the first prompt appears there. While you work, "1 other needs you" appears in the status bar. F7 lists every open session with its repo, branch and a recap of its goal and next step, starting at the one that needs you: it wants to run npm publish. A note is written on another.](docs/demo.gif)
 
 - **Which session needs you.** The status bar counts the other sessions that are waiting
   for an answer. `F7`, or a click on that message, lists them.
@@ -20,10 +20,11 @@ for you. GoLLuM is a terminal tool, written in Go, that tells you:
 
 So you can work in one window and let the status bar tell you when another needs you.
 
-`F2` opens the history of the session you are in. Scroll through your prompts, read the
-reply to each, and open its steps to see every command and diff:
+The history of the session you are in opens above the agent. Press `F2` to move into it,
+scroll through your prompts, read the reply to each, and open its steps to see every command
+and diff. `F4` gives the agent the whole window:
 
-![F2 opens the history above the agent. On the left are the prompts, each with its time, duration and number of tools. Going up through them shows the reply to each on the right. The steps of one are opened, showing its diffs and the output of a command, and then the prompts are filtered by a word.](docs/history.gif)
+![F2 moves into the history above the agent. On the left are the prompts, each with its time, duration and number of tools. Going up through them shows the reply to each on the right. The steps of one are opened, showing its diffs and the output of a command, and then the prompts are filtered by a word. F2 again closes the history.](docs/history.gif)
 
 You work in the real, unmodified agent, so approvals, slash commands, diffs and updates
 all work as normal. GoLLuM runs it in a private [tmux](https://github.com/tmux/tmux),
@@ -73,9 +74,12 @@ which holds the archive, and `~/.config/gollum`. The agents keep their own sessi
 ## Start
 
 1. Run `gollum` where you would have run `claude`, or `gollum copilot` for Copilot.
-2. Work as usual. The status bar at the bottom shows the repo, branch, number of changed
-   files and agent.
-3. Press `F7` to see every open session, and `F2` for the history of this one.
+2. Work as usual. Your prompts and their replies collect in the history above the agent.
+   Press `F4` to close it and give the agent the whole window, or to open it again. The next
+   start is as you left it, except that a window under 30 lines high starts with it closed.
+3. Press `F2` to move into the history, and `F7` to see every open session.
+
+The status bar at the bottom shows the repo, branch, number of changed files and agent.
 
 **On a Mac, `F2` and `F7` may change the brightness or the music instead.** Hold `Fn` as
 well, or turn on *Use F1, F2, etc. keys as standard function keys* in System Settings →
@@ -133,7 +137,7 @@ after `gollum` to choose, as in `gollum copilot browse`.
 |---|---|
 | `F2` | Open the history and move to it, or go back to the agent and close it |
 | `F3` | Zoom the current pane |
-| `F4` | Split view: see the history above while you go on typing to the agent. Again for the full window |
+| `F4` | Close the history, giving the agent the whole window, or open it above while you go on typing |
 | `F5` `F6`, or drag | Resize, showing the history if it is hidden; the size is remembered |
 | `F7`, or click the left of the status bar | List every open session, over this window |
 | Click | Move to that pane, leaving the history open |
@@ -216,8 +220,8 @@ Optional, in `~/.config/gollum/config.json`:
 
 - **`archive`**: `false` stops archiving when you start and leave an agent. `gollum browse`
   and `gollum sync` still update the archive.
-- **`split`**: `true` keeps the history open above the agent. `F2` then only switches
-  between the two.
+- **`split`**: `true` always starts with the history open, and `F2` then only switches
+  between the two, without closing it.
 - **`keys`** use tmux names, such as `M-h` for Option-H. In iTerm2 that needs the left
   Option key set to `Esc+`. Plain characters are refused, because they belong to the agent.
 

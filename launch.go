@@ -25,9 +25,9 @@ import (
 // Pane 0 is the history and pane 1 is the agent. The terminal's title is the one
 // the agent gives its pane, which is the host name until it does.
 //
-// Unless the config asks for a split, the agent is kept zoomed and the switch key
-// opens and closes the history. Selecting a pane ends any zoom, so the toggle after
-// it always zooms.
+// Unless the config asks for a split, the agent is zoomed while the history is closed,
+// and the switch key opens and closes it. Selecting a pane ends any zoom, so the toggle
+// after it always zooms.
 func tmuxConf(a *agent, c config) string {
 	k := c.Keys
 	change := `if -F "#{pane_index}" "select-pane -t :.0" "select-pane -t :.1 ; resize-pane -Z"`
@@ -165,7 +165,8 @@ func launch(a *agent, args []string) error {
 	start := []string{"new-session", "-d", "-s", "gollum"}
 	// Start at the real size: tmux would share out any later growth evenly,
 	// which loses the saved split.
-	if w, h, err := term.GetSize(os.Stdout.Fd()); err == nil && w > 0 && h > 0 {
+	w, h, err := term.GetSize(os.Stdout.Fd())
+	if err == nil && w > 0 && h > 0 {
 		start = append(start, "-x", fmt.Sprint(w), "-y", fmt.Sprint(h))
 	}
 	if _, err := output(append(start, exe, "_view", state)...); err != nil {
@@ -187,10 +188,16 @@ func launch(a *agent, args []string) error {
 			return err
 		}
 	}
-	split := []string{"split-window", "-v", "-l", fmt.Sprintf("%d%%", loadLayout().AgentPct),
+	size := loadLayout()
+	split := []string{"split-window", "-v", "-l", fmt.Sprintf("%d%%", size.AgentPct),
 		"-t", "gollum", "-P", "-F", "#{pane_id}"}
-	if !conf.Split {
+	began := "open"
+	if !historyOpen(conf, size, w, h) {
+		began = "closed"
 		split = append(split, "-Z")
+	}
+	if _, err := output("set-option", "-g", "@history_began", began); err != nil {
+		return err
 	}
 	pane, err := output(append(append(split, exe, "_run", a.bin), agentArgs...)...)
 	if err != nil {
@@ -209,11 +216,48 @@ func launch(a *agent, args []string) error {
 	attach := tmux("attach-session", "-t", "gollum")
 	attach.Stdin, attach.Stdout, attach.Stderr = os.Stdin, os.Stdout, os.Stderr
 	attachErr := attach.Run()
+	// Still there only if the terminal was closed. Otherwise this has been done.
+	if state, err := output("display-message", "-p", "-t", pane, historyState); err == nil {
+		rememberHistory(state)
+	}
 	// The archive must never affect the session itself, only report afterwards.
 	if err := finish(); err != nil {
 		fmt.Fprintln(os.Stderr, "gollum: some history was not archived:", err)
 	}
 	return attachErr
+}
+
+// minBoth is the least height at which a window starts with the history open.
+const minBoth = 30
+
+// historyOpen reports whether to start with the history above the agent: as the user
+// last left it, unless the config or a small window decides.
+func historyOpen(c config, l layout, width, height int) bool {
+	return c.Split || !l.HistoryClosed && width >= minListW+minOutW && height >= minBoth
+}
+
+// historyState asks tmux, about the agent's pane, what rememberHistory needs to know. The
+// history is closed while the agent is zoomed.
+const historyState = "#{window_panes} #{@history_began} #{?#{&&:#{window_zoomed_flag},#{pane_active}},closed,open}"
+
+// rememberHistory saves whether the history was open when a window ended, for the next
+// one. It saves only a change, so that a small window, which began without it, does not
+// count as a choice. Failing costs no more than that.
+func rememberHistory(state string) {
+	f := strings.Fields(state)
+	if len(f) != 3 || f[0] != "2" || f[1] == f[2] {
+		return
+	}
+	l := loadLayout()
+	l.HistoryClosed = f[2] == "closed"
+	_ = l.save()
+}
+
+// rememberHistoryHere does so from inside one of the window's panes.
+func rememberHistoryHere() {
+	if out, err := exec.Command("tmux", "display-message", "-p", "-t", agentPane, historyState).Output(); err == nil {
+		rememberHistory(string(out))
+	}
 }
 
 // archiveInBackground catches up while the agent runs. The returned function stops
@@ -262,6 +306,7 @@ func runAgent(a *agent, args []string) error {
 	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 	start := time.Now()
 	err := c.Run()
+	rememberHistoryHere()
 	if err != nil && time.Since(start) < 10*time.Second {
 		fmt.Printf("\n%s stopped: %v\nPress Enter to close.", a.name, err)
 		_, _ = os.Stdin.Read(make([]byte, 1))

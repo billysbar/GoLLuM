@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -80,6 +81,7 @@ type model struct {
 	quitHint  string
 	help      bool   // the keys are listed in place of the output
 	switchKey string // tmux key that moves focus here, when live
+	welcome   string // shown until the first prompt, when live
 
 	watch    watcher // for counting the other sessions that need you
 	counting bool
@@ -118,6 +120,7 @@ func runViewer(path, state string) error {
 		m.quitHint = "q quit"
 	} else if conf, err := loadConfig(); err == nil {
 		m.switchKey = conf.Keys.Switch // launch has already refused a bad config
+		m.welcome = welcome(conf, runtime.GOOS == "darwin")
 		if !conf.Split {
 			m.send = sendAndClose
 		}
@@ -131,6 +134,25 @@ func (m *model) rows() int { return max(m.h-2, 1) }
 
 func (m *model) listW() int {
 	return max(min(m.w*m.size.ListPct/100, m.w-minOutW), minListW)
+}
+
+// welcome says what this pane is for, as it is empty in a new session.
+func welcome(c config, mac bool) string {
+	keys := []keyHelp{
+		{c.Keys.Hide, "give the agent the whole window, and back"},
+		{c.Keys.Switch, "come here, to choose a prompt and open its steps"},
+		{c.Keys.Live, "list every open session"},
+	}
+	out := bold.Render("Your prompts and their replies will appear here.") + "\nType below to begin.\n"
+	fn := false
+	for _, k := range keys {
+		out += "\n" + title.Render(k.keys) + "  " + k.does
+		fn = fn || strings.HasPrefix(k.keys, "F")
+	}
+	if mac && fn {
+		out += "\n\n" + dim.Render("Hold Fn as well if they change the brightness or the music.")
+	}
+	return out
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -354,6 +376,7 @@ func (m *model) interrupt() tea.Cmd {
 
 // endSession closes both panes; launch then tidies up and archives as usual.
 func endSession() tea.Msg {
+	rememberHistoryHere()
 	if err := exec.Command("tmux", "kill-session", "-t", "gollum").Run(); err != nil {
 		return leaveFailed{err}
 	}
@@ -805,13 +828,13 @@ func (m *model) render(toBottom bool) {
 	}
 	m.rebuild()
 	if m.sel >= len(m.tr.turns) || len(m.match) == 0 {
-		msg := "Nothing here yet. Type a prompt below."
+		msg := dim.Render("No prompts in this session.")
 		if m.filter != "" {
-			msg = "No prompt or output contains that."
-		} else if m.state == "" {
-			msg = "No prompts in this session."
+			msg = dim.Render("No prompt or output contains that.")
+		} else if m.state != "" {
+			msg, toBottom = ansi.Wrap(m.welcome, m.out.Width, ""), false
 		}
-		m.page = page{lines: []string{dim.Render(msg)}}
+		m.page = page{lines: strings.Split(msg, "\n")}
 	} else {
 		m.shown = m.when(m.sel)
 		m.page = m.r.turn(m.sel, &m.tr.turns[m.sel], dim.Render(m.shown))
