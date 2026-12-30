@@ -311,6 +311,8 @@ and made-up ones for the list. The conversation in `history` is made up too.
 
 [MIT](LICENSE)
 
+Built by Alan Dodson with [Claude Code](https://claude.com/claude-code).
+
 The name is Go + LLM. An independent project, not affiliated with or endorsed by
 Anthropic, GitHub or Middle-earth Enterprises.
 
