@@ -25,8 +25,8 @@ So you can work in one window and let the status bar tell you when another needs
 You work in the real, unmodified agent, so approvals, slash commands, diffs and updates
 all work as normal. GoLLuM runs it in a private [tmux](https://github.com/tmux/tmux),
 separate from any tmux of your own, and adds a hook for that launch only, to learn which
-session is open. It never changes the agent's files, makes no network requests and asks no
-model anything.
+session is open. It never changes the agent's files, makes no network requests and never
+calls a model itself.
 
 ## Before you install
 
@@ -34,7 +34,7 @@ model anything.
   The copies are unencrypted and include any secrets in them. It says so before the first
   time. See [Your data](#your-data).
 - **macOS or Linux, not Windows.** It is developed on macOS. The tests also pass on Linux,
-  but nobody has used it there yet.
+  but it has had no everyday use there yet, so reports are welcome.
 - **Going to another session's window needs iTerm2.** The rest works in any terminal.
 - **On Linux, copying** needs `xclip`, `xsel` or `wl-clipboard`, or a terminal that lets
   programs copy (OSC 52), which also works over SSH.
@@ -236,7 +236,8 @@ through `CLAUDE_CONFIG_DIR` and `COPILOT_HOME` if those are set.
   again, even if you resume it. The agent's own copy and any backups are left alone;
   `gollum forget` says where the agent's copy is.
 - **To forget everything**, delete the `.db` files. The next start archives whatever the
-  agent still has, including sessions you had forgotten, unless you delete those as well.
+  agent still has, including any session you had erased with `D` or `gollum forget`, unless
+  you delete the agent's copies as well.
 
 ## Limits
 
