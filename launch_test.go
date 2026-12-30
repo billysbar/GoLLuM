@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -188,6 +189,58 @@ func TestHistoryOpen(t *testing.T) {
 	} {
 		if got := historyOpen(config{Split: tc.split}, layout{HistoryClosed: tc.closed}, tc.width, tc.height); got != tc.want {
 			t.Errorf("%+v: open = %v", tc, got)
+		}
+	}
+}
+
+// Asks a real tmux how it shares out the lines of a window that changes size.
+func TestKeepShare(t *testing.T) {
+	v, err := exec.Command("tmux", "-V").Output()
+	if err != nil || tmuxTooOld(string(v)) {
+		t.Skip("needs tmux 3.5")
+	}
+	dir, err := os.MkdirTemp("", "g") // t.TempDir is too long for a socket
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	conf := filepath.Join(dir, "conf")
+	if err := os.WriteFile(conf, []byte(keepShare), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("tmux", append([]string{"-S", filepath.Join(dir, "sock"), "-f", conf}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("tmux %q: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("new-session", "-d", "-s", "gollum", "-y", "50", "sleep 60")
+	defer run("kill-server")
+	run(setShare(65)...)
+	run("resize-window", "-t", "gollum", "-y", "51") // with one pane there is nothing to do
+	run("split-window", "-t", "gollum", "-l", "65%", "sleep 60")
+	for _, tc := range []struct {
+		name, zoom string
+		from, to   int
+		want       string
+	}{
+		{"both open", "", 52, 100, "0 0 34,0 1 65"},
+		{"history closed", agentPane, 99, 60, "1 0 20,1 1 60"},
+		{"history opened", agentPane, 60, 60, "0 0 20,0 1 39"},
+		{"history zoomed", "gollum:.0", 61, 100, "1 0 100,1 1 65"},
+	} {
+		if tc.zoom != "" {
+			run("select-pane", "-t", tc.zoom, ";", "resize-pane", "-Z", "-t", tc.zoom)
+		}
+		for h := tc.from; h != tc.to; { // a line at a time, as when a corner is dragged
+			h += max(min(tc.to-h, 1), -1)
+			run("resize-window", "-t", "gollum", "-y", strconv.Itoa(h))
+		}
+		got := strings.ReplaceAll(run("list-panes", "-t", "gollum", "-F", "#{window_zoomed_flag} #{pane_index} #{pane_height}"), "\n", ",")
+		if got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }

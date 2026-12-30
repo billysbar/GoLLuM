@@ -700,17 +700,20 @@ func (m *model) widen(by int) {
 func (m *model) saveHeight() {
 	out, err := exec.Command("tmux", "display-message", "-p", "-t", os.Getenv("TMUX_PANE"),
 		"#{window_zoomed_flag} #{pane_active} #{window_panes} #{pane_height} #{window_height}").Output()
-	if err == nil {
-		m.sawHeight(string(out))
+	if err != nil || !m.sawHeight(string(out)) {
+		return
+	}
+	if err := exec.Command("tmux", setShare(m.size.AgentPct)...).Run(); err != nil {
+		m.say("could not keep this size: " + oneLine(err.Error()))
 	}
 }
 
-// sawHeight takes what tmux says of the split. Rounding up keeps the size stable from one
-// launch to the next.
-func (m *model) sawHeight(state string) {
+// sawHeight takes what tmux says of the split, and reports whether it was dragged to a new
+// one. Rounding up keeps the size stable from one launch to the next.
+func (m *model) sawHeight(state string) bool {
 	var zoomed, active, panes, mine, total int
 	if _, err := fmt.Sscan(state, &zoomed, &active, &panes, &mine, &total); err != nil || panes != 2 || total < 10 {
-		return
+		return false
 	}
 	if zoomed != 0 {
 		// Closing the history does not resize this pane, so opening it again will
@@ -718,24 +721,25 @@ func (m *model) sawHeight(state string) {
 		if active == 0 {
 			m.winH, m.paneH = total, mine
 		}
-		return
+		return false
 	}
 	// Only the split changing counts, not the whole window. When that is resized quickly,
 	// tmux tells of its last size at an earlier step, and of the same one again.
 	dragged := total == m.winH && mine != m.paneH
 	m.winH, m.paneH = total, mine
-	if !dragged {
-		return
-	}
 	pct := ((total-mine-1)*100 + total - 1) / total
-	saved := loadLayout()
-	if d := pct - saved.AgentPct; d >= -2 && d <= 2 {
-		return
+	// Compared with this window's own share, as another window may have saved its own. A
+	// small difference is only keepShare's rounding.
+	if d := pct - m.size.AgentPct; !dragged || d >= -2 && d <= 2 {
+		return false
 	}
+	m.size.AgentPct = pct
+	saved := loadLayout()
 	saved.AgentPct = pct
 	if err := saved.save(); err != nil {
 		m.say("could not save layout: " + err.Error())
 	}
+	return true
 }
 
 func (m *model) running(i int) bool {

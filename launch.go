@@ -81,6 +81,21 @@ set -g status-right-length 100
 `, k.Switch, k.Zoom, k.Hide, k.Shrink, k.Grow, a.name, change, zoomed, hints, few, right, k.Live)
 }
 
+// keepShare gives the agent its share again when the window changes size, as tmux gives
+// the new lines to whichever pane it likes. Resizing a pane ends any zoom, so that is put
+// back. The viewer changes the share when the border is moved.
+const keepShare = `
+set-hook -g window-resized {
+  if -F "#{==:#{window_panes},2}" {
+    run-shell -C "resize-pane -t gollum:.1 -y #{@agent_share}% #{?window_zoomed_flag,; resize-pane -Z -t gollum:,}"
+  }
+}
+`
+
+func setShare(pct int) []string {
+	return []string{"set-option", "-g", "@agent_share", strconv.Itoa(pct)}
+}
+
 var tmuxVersion = regexp.MustCompile(`^tmux (\d+)\.(\d+)`)
 
 // tmuxTooOld reads what "tmux -V" prints. Older ones refuse part of tmuxConf. One that
@@ -130,7 +145,7 @@ func launch(a *agent, args []string) error {
 
 	state := filepath.Join(dir, "session")
 	confFile := filepath.Join(dir, "tmux.conf")
-	if err := os.WriteFile(confFile, []byte(tmuxConf(a, conf)), 0o600); err != nil {
+	if err := os.WriteFile(confFile, []byte(tmuxConf(a, conf)+keepShare), 0o600); err != nil {
 		return err
 	}
 	// A failing hook must never get in the way of a prompt.
@@ -163,8 +178,7 @@ func launch(a *agent, args []string) error {
 
 	// tmux executes multi-word commands directly, without a shell.
 	start := []string{"new-session", "-d", "-s", "gollum"}
-	// Start at the real size: tmux would share out any later growth evenly,
-	// which loses the saved split.
+	// Start at the real size, so that the panes do not change theirs at once.
 	w, h, err := term.GetSize(os.Stdout.Fd())
 	if err == nil && w > 0 && h > 0 {
 		start = append(start, "-x", fmt.Sprint(w), "-y", fmt.Sprint(h))
@@ -191,6 +205,9 @@ func launch(a *agent, args []string) error {
 	size := loadLayout()
 	split := []string{"split-window", "-v", "-l", fmt.Sprintf("%d%%", size.AgentPct),
 		"-t", "gollum", "-P", "-F", "#{pane_id}"}
+	if _, err := output(setShare(size.AgentPct)...); err != nil {
+		return err
+	}
 	began := "open"
 	if !historyOpen(conf, size, w, h) {
 		began = "closed"

@@ -308,10 +308,22 @@ func TestSavesOnlyDraggedHeights(t *testing.T) {
 		{"agent gone", "0 0 1 50 50", 60},
 		{"no answer", "", 60},
 	} {
-		m.sawHeight(tc.state)
+		before := m.size.AgentPct
+		if moved := m.sawHeight(tc.state); moved != (tc.want != before) {
+			t.Errorf("%s: moved = %v", tc.name, moved)
+		}
 		if got := loadLayout().AgentPct; got != tc.want {
 			t.Errorf("%s: saved %d, want %d", tc.name, got, tc.want)
 		}
+	}
+	// Another window's size is left alone when this one only gets its own share back.
+	if err := (layout{AgentPct: 30, ListPct: 33}).save(); err != nil {
+		t.Fatal(err)
+	}
+	m.sawHeight("0 0 2 40 100")
+	m.sawHeight("0 0 2 39 100")
+	if got := loadLayout().AgentPct; got != 30 {
+		t.Errorf("another window's size became %d", got)
 	}
 }
 
