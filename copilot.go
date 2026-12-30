@@ -177,8 +177,10 @@ func (t *transcript) parseUnified(s string) []diffLine {
 		l = strings.TrimSuffix(l, "\r")
 		if oldLeft <= 0 && newLeft <= 0 {
 			if p, ok := strings.CutPrefix(l, "+++ "); ok {
-				p = strings.TrimPrefix(strings.TrimPrefix(p, "b"), "/")
-				file = t.shortPath("/" + cleanLine(p))
+				if rest, ok := strings.CutPrefix(p, "b/"); ok { // which stands for the root
+					p = "/" + strings.TrimPrefix(rest, "/")
+				}
+				file = t.shortPath(cleanLine(p))
 			}
 			if h := hunkHeader.FindStringSubmatch(l); h != nil {
 				before, _ = strconv.Atoi(h[1])

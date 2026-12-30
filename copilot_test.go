@@ -63,3 +63,15 @@ func TestRecordSession(t *testing.T) {
 		}
 	}
 }
+
+func TestUnifiedDiffPaths(t *testing.T) {
+	diff := func(path string) string {
+		return "diff --git x x\n--- x\n+++ " + path + "\n@@ -1 +1 @@\n-a\n+b\n"
+	}
+	tr := transcript{cwd: "/w"}
+	for path, want := range map[string]string{"b/w/f.go": "f.go", "b/other/f.go": "/other/f.go", "build/f.go": "build/f.go", "/w/f.go": "f.go"} {
+		if out := tr.parseUnified(diff(path) + diff(path)); len(out) != 6 || out[0].text != want {
+			t.Errorf("%s: %+v, want %s", path, out, want)
+		}
+	}
+}

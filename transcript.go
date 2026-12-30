@@ -142,6 +142,7 @@ type itemRef struct{ turn, item int }
 type transcript struct {
 	path     string
 	offset   int64
+	tail     []byte // the last bytes before offset, to notice that the file was rewritten
 	title    string
 	cwd      string // where it started
 	dir      string // where it was last
@@ -180,8 +181,11 @@ func (t *transcript) recapHeading(now time.Time) string {
 	return s
 }
 
+// tailLen is enough to tell two lines apart, as each holds an id or a time.
+const tailLen = 512
+
 // poll reads newly completed lines and reports whether any turn changed. A file that
-// is now shorter was rewritten, and is read again from the start.
+// was rewritten is read again from the start.
 func (t *transcript) poll() (bool, error) {
 	f, err := os.Open(t.path)
 	if os.IsNotExist(err) {
@@ -196,6 +200,13 @@ func (t *transcript) poll() (bool, error) {
 		return false, err
 	}
 	rewritten := st.Size() < t.offset
+	if !rewritten && st.Size() > t.offset && len(t.tail) > 0 {
+		was := make([]byte, len(t.tail))
+		if _, err := f.ReadAt(was, t.offset-int64(len(was))); err != nil {
+			return false, err
+		}
+		rewritten = !bytes.Equal(was, t.tail)
+	}
 	if rewritten {
 		*t = transcript{path: t.path}
 	}
@@ -208,6 +219,9 @@ func (t *transcript) poll() (bool, error) {
 	}
 	end := bytes.LastIndexByte(data, '\n') + 1 // leave a partial line for next time
 	t.offset += int64(end)
+	if end > 0 {
+		t.tail = bytes.Clone(data[max(end-tailLen, 0):end])
+	}
 	return t.addAll(data[:end]) || rewritten, nil
 }
 
@@ -605,8 +619,11 @@ func cleanLine(s string) string { return strings.ReplaceAll(sanitize(s), "\n", "
 func sanitize(s string) string {
 	s = strings.ReplaceAll(ansi.Strip(s), "\t", "    ")
 	return strings.Map(func(r rune) rune {
-		if r != '\n' && (r < 0x20 || (r >= 0x7f && r < 0xa0)) {
+		switch {
+		case r != '\n' && (r < 0x20 || (r >= 0x7f && r < 0xa0)):
 			return -1
+		case r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069:
+			return -1 // these can show a command in another order than it has
 		}
 		return r
 	}, s)

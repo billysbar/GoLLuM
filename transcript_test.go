@@ -164,3 +164,34 @@ func TestRecap(t *testing.T) {
 		t.Fatalf("%q, on %q", got, tr.branch)
 	}
 }
+
+func TestPollAfterRewriteToLonger(t *testing.T) {
+	line := func(s string) string {
+		return `{"type":"user","timestamp":"2026-01-02T10:00:00Z","message":{"content":"` + s + `"}}` + "\n"
+	}
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	appendTo(t, path, line("old"))
+	tr := transcript{path: path}
+	poll := func(want string) {
+		t.Helper()
+		if _, err := tr.poll(); err != nil {
+			t.Fatal(err)
+		}
+		if got := prompts(&tr); got != want {
+			t.Errorf("prompts = %q, want %q", got, want)
+		}
+	}
+	poll("old")
+	appendTo(t, path, line("next"))
+	poll("old|next")
+	if err := os.WriteFile(path, []byte(line("a new and longer one")+line("second")+line("third")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	poll("a new and longer one|second|third")
+}
+
+func TestCleanKeepsTheOrderOfText(t *testing.T) {
+	if got := clean("rm \u202etxt.exe\u202c \u2066a\u2069 \x1b[31mשלום\x07"); got != "rm txt.exe a שלום" {
+		t.Errorf("%q", got)
+	}
+}
