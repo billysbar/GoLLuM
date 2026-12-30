@@ -242,3 +242,58 @@ func TestResumeFromBrowser(t *testing.T) {
 		}
 	}
 }
+
+// A new indexVersion marks every session, also those the agent has deleted since.
+func TestReindexWithoutTheFile(t *testing.T) {
+	dir := t.TempDir()
+	root, db := filepath.Join(dir, "sessions"), filepath.Join(dir, "history.db")
+	if err := os.MkdirAll(filepath.Join(root, "p"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"kept", "gone", "secret"} {
+		appendTo(t, filepath.Join(root, "p", name+".jsonl"), `{"type":"user","cwd":"/x","timestamp":"2026-01-02T10:00:00Z","message":{"content":"about `+name+`"}}`+"\n")
+	}
+	open := func() *store {
+		t.Helper()
+		st, err := openStoreAt(db, root, []string{"*/*.jsonl"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.sync(context.Background(), nil); err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	t.Setenv("XDG_DATA_HOME", dir)
+	st := open()
+	if _, err := st.forget("secret"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"gone", "secret"} {
+		if err := os.Remove(filepath.Join(root, "p", name+".jsonl")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// As an older version would have left it.
+	if _, err := st.db.Exec("UPDATE sessions SET title = 'old'; UPDATE turns SET prompt = 'old'; PRAGMA user_version = 0"); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	st = open()
+	defer st.Close()
+	if found, err := st.search("gone", scope{}); err != nil || len(found) != 1 || found[0].title != "about gone" {
+		t.Errorf("found %+v, %v", found, err)
+	}
+	rows, err := st.sessions(scope{})
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("%+v, %v", rows, err)
+	}
+	for _, e := range rows {
+		if e.title == "old" {
+			t.Errorf("not indexed again: %+v", e)
+		}
+	}
+	if s, err := st.named("secret"); err != nil || !s.forgotten {
+		t.Errorf("no longer forgotten: %+v, %v", s, err)
+	}
+}

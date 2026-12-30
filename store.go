@@ -140,7 +140,61 @@ func (s *store) sync(ctx context.Context, progress func(done, total int)) (syncS
 			progress(i+1, len(files))
 		}
 	}
-	return st, errors.Join(errs...)
+	n, err := s.reindex(ctx)
+	st.updated += n
+	return st, errors.Join(append(errs, err)...)
+}
+
+// reindex brings the sessions up to date that a new indexVersion has marked and whose
+// file the agent no longer has, so that syncFile never comes to them.
+func (s *store) reindex(ctx context.Context) (n int, err error) {
+	rows, err := s.db.Query("SELECT id FROM sessions WHERE indexed = 0 AND size != ?", int64(forgottenSize))
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return 0, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			break
+		}
+		if err := s.reindexOne(id); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+func (s *store) reindexOne(id int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Ask again under the write lock, as it may have been done or forgotten meanwhile.
+	var due bool
+	if err := tx.QueryRow("SELECT count(*) FROM sessions WHERE id = ? AND indexed = 0 AND size != ?", id, int64(forgottenSize)).Scan(&due); err != nil || !due {
+		return err
+	}
+	raw, err := loadRaw(tx, id)
+	if err != nil {
+		return err
+	}
+	if err := index(tx, id, raw); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func globEscape(s string) string {
