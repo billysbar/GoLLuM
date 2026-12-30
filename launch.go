@@ -235,7 +235,11 @@ func launch(a *agent, args []string) error {
 	if conf.Archive {
 		finish = archiveInBackground(a, state)
 	}
-	attach := private("attach-session", "-t", "gollum")
+	attachArgs := []string{"attach-session", "-t", "gollum"}
+	if noLanguage(os.Getenv) {
+		attachArgs = append([]string{"-u"}, attachArgs...)
+	}
+	attach := private(attachArgs...)
 	attach.Stdin, attach.Stdout, attach.Stderr = os.Stdin, os.Stdout, os.Stderr
 	attachErr := attach.Run()
 	// Still there only if the terminal was closed. Otherwise this has been done.
@@ -274,6 +278,18 @@ func removeLeftovers(now time.Time) {
 			debugf("leftover window: %v", err)
 		}
 	}
+}
+
+// noLanguage reports that the environment does not say which characters the terminal can
+// show, as in many containers. tmux then takes it for one without UTF-8, and draws "_" for
+// every symbol, though hardly any such terminal is left. It looks at the same variables.
+func noLanguage(getenv func(string) string) bool {
+	for _, k := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
+		if v := getenv(k); v != "" {
+			return v == "C" || v == "POSIX"
+		}
+	}
+	return true
 }
 
 // minBoth is the least height at which a window starts with the history open.

@@ -370,6 +370,24 @@ func TestPrintsAndExits(t *testing.T) {
 	}
 }
 
+func TestNoLanguage(t *testing.T) {
+	for _, tc := range []struct {
+		env  map[string]string
+		want bool
+	}{
+		{nil, true},
+		{map[string]string{"LANG": "C"}, true},
+		{map[string]string{"LANG": "en_GB.UTF-8"}, false},
+		{map[string]string{"LANG": "en_GB.ISO8859-1"}, false}, // it says, so believe it
+		{map[string]string{"LANG": "en_GB.UTF-8", "LC_ALL": "POSIX"}, true},
+		{map[string]string{"LC_CTYPE": "UTF-8", "LANG": "C"}, false},
+	} {
+		if got := noLanguage(func(k string) string { return tc.env[k] }); got != tc.want {
+			t.Errorf("%v: %v", tc.env, got)
+		}
+	}
+}
+
 func TestInject(t *testing.T) {
 	dir := t.TempDir()
 	args, err := injectClaude(dir, "the hook", []string{"--settings", `{"model":"x"}`, "hello"})
@@ -479,7 +497,7 @@ while [ ! -e "$STUB/stop" ]; do sleep 0.05; done
 
 	terminal := func(args ...string) string {
 		t.Helper()
-		out, err := exec.Command("tmux", append([]string{"-S", filepath.Join(dir, "outer"), "-f", "/dev/null"}, args...)...).CombinedOutput()
+		out, err := exec.Command("tmux", append([]string{"-u", "-S", filepath.Join(dir, "outer"), "-f", "/dev/null"}, args...)...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("tmux %q: %v: %s", args, err, out)
 		}
@@ -498,7 +516,7 @@ while [ ! -e "$STUB/stop" ]; do sleep 0.05; done
 	for _, a := range sent {
 		line += " " + shellQuote(a)
 	}
-	appendTo(t, filepath.Join(dir, "run.sh"), "cd "+shellQuote(filepath.Join(dir, "work"))+" && "+line+"\necho ended $?\nsleep 60\n")
+	appendTo(t, filepath.Join(dir, "run.sh"), "unset LC_ALL LC_CTYPE LANG; cd "+shellQuote(filepath.Join(dir, "work"))+" && "+line+"\necho ended $?\nsleep 60\n")
 	terminal("new-session", "-d", "-s", "o", "-x", "120", "-y", "40", "sh", filepath.Join(dir, "run.sh"))
 	defer terminal("kill-server")
 
@@ -511,6 +529,7 @@ while [ ! -e "$STUB/stop" ]; do sleep 0.05; done
 		return func() bool { return strings.Contains(terminal("capture-pane", "-p", "-t", "o"), s) }
 	}
 	wait("no history above the agent", screen("Your prompts and their replies"))
+	wait("symbols are not drawn without a language set", screen("╭─ Prompts"))
 	wait("no branch in the status bar", screen("work trunk"))
 	if screen("file changed")() {
 		t.Error("looked for changes before the agent had started in the folder")
