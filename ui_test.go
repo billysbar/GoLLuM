@@ -288,6 +288,33 @@ func TestWelcome(t *testing.T) {
 	}
 }
 
+func TestSavesOnlyDraggedHeights(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	m := newModel(transcript{}, "dark")
+	for _, tc := range []struct {
+		name, state string // zoomed, active, panes, this pane's height, the window's
+		want        int
+	}{
+		{"started", "0 0 2 17 50", 65},
+		{"window grew", "0 0 2 42 100", 65},
+		{"told of it again", "0 0 2 42 100", 65},
+		{"dragged", "0 0 2 59 100", 40},
+		{"history closed", "1 0 2 59 100", 40},
+		{"window shrank meanwhile", "1 0 2 34 50", 40},
+		{"history opened", "0 0 2 34 50", 40},
+		{"history zoomed", "1 1 2 50 50", 40},
+		{"and back", "0 0 2 34 50", 40},
+		{"dragged again", "0 0 2 19 50", 60},
+		{"agent gone", "0 0 1 50 50", 60},
+		{"no answer", "", 60},
+	} {
+		m.sawHeight(tc.state)
+		if got := loadLayout().AgentPct; got != tc.want {
+			t.Errorf("%s: saved %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestCopyIncludesPrompt(t *testing.T) {
 	reply := []item{{kind: itemText, text: "one"}, {kind: itemTool, text: "ls"}, {kind: itemText, text: "two"}}
 	for _, c := range []struct {

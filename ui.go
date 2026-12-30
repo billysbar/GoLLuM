@@ -48,6 +48,7 @@ type model struct {
 
 	w, h    int
 	winH    int // height of the whole tmux window, when live
+	paneH   int // height of this pane in it
 	size    layout
 	focused bool // this terminal pane has the keyboard
 	inOut   bool // keys act on the output rather than the list
@@ -696,30 +697,37 @@ func (m *model) widen(by int) {
 }
 
 // saveHeight remembers the split with the agent's pane when it has been dragged.
-// Rounding up keeps the size stable from one launch to the next.
 func (m *model) saveHeight() {
 	out, err := exec.Command("tmux", "display-message", "-p", "-t", os.Getenv("TMUX_PANE"),
 		"#{window_zoomed_flag} #{pane_active} #{window_panes} #{pane_height} #{window_height}").Output()
-	if err != nil {
-		return
+	if err == nil {
+		m.sawHeight(string(out))
 	}
+}
+
+// sawHeight takes what tmux says of the split. Rounding up keeps the size stable from one
+// launch to the next.
+func (m *model) sawHeight(state string) {
 	var zoomed, active, panes, mine, total int
-	if _, err := fmt.Sscan(string(out), &zoomed, &active, &panes, &mine, &total); err != nil || panes != 2 || total < 10 {
+	if _, err := fmt.Sscan(state, &zoomed, &active, &panes, &mine, &total); err != nil || panes != 2 || total < 10 {
 		return
 	}
 	if zoomed != 0 {
 		// Closing the history does not resize this pane, so opening it again will
 		// not report a new window size: note it now, or the next resize is missed.
 		if active == 0 {
-			m.winH = total
+			m.winH, m.paneH = total, mine
 		}
 		return
 	}
-	pct := ((total-mine-1)*100 + total - 1) / total
-	if total != m.winH { // the whole window changed size, not the split
-		m.winH = total
+	// Only the split changing counts, not the whole window. When that is resized quickly,
+	// tmux tells of its last size at an earlier step, and of the same one again.
+	dragged := total == m.winH && mine != m.paneH
+	m.winH, m.paneH = total, mine
+	if !dragged {
 		return
 	}
+	pct := ((total-mine-1)*100 + total - 1) / total
 	saved := loadLayout()
 	if d := pct - saved.AgentPct; d >= -2 && d <= 2 {
 		return
