@@ -23,6 +23,8 @@ go build -o "$work/bin/gollum" .
 echo '{"archive": false}' >"$work/config/gollum/config.json"
 if [ "$tape" = copilot ]; then # it is about the agent and the list
 	echo '{"history_closed": true}' >"$work/data/gollum/layout.json"
+elif [ "$tape" = history ]; then # it is about the history, so give that more room
+	echo '{"agent_share": 50}' >"$work/data/gollum/layout.json"
 fi
 
 # vhs cannot press F2 or F7, so Alt-H and Alt-L do the same in the recording. Alt-N
