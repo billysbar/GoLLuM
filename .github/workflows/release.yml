@@ -15,29 +15,16 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: read
-      contents: read
     steps:
       - name: Check that the tests passed on main
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          commit=$GITHUB_SHA
-          # For v0.1.1 only: its tests passed on this commit, and then GitHub had no
-          # macOS machine for hours. Nothing but these files may have changed since.
-          if [ "$GITHUB_REF_NAME" = v0.1.1 ]; then
-            commit=b60c10b9d97c55bf7a15cb9ef53834752a3d6612
-            changed=$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...$GITHUB_SHA" --jq '.files[].filename')
-            if other=$(grep -vxE '\.github/workflows/(release|test)\.yml|RELEASING\.md' <<<"$changed"); then
-              echo "::error::Changed since the tests passed: $other"
-              exit 1
-            fi
-          fi
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$commit&branch=main&event=push&status=success" --jq .total_count)
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push&status=success" --jq .total_count)
           if [ "$passed" -lt 1 ]; then
-            echo "::error::The tests have not passed on main for $commit. Once they have, re-run this job."
+            echo "::error::The tests have not passed on main for $GITHUB_SHA. Once they have, re-run this job."
             exit 1
           fi
-          echo "The tests passed for $commit"
 
   goreleaser:
     needs: tested
