@@ -171,6 +171,10 @@ func TestHintsFitTheWindow(t *testing.T) {
 				}
 			}
 		}
+		run("set-option", "-g", "@way_back", wayBack)
+		if got := run("display-message", "-p", "-t", "gollum", strings.ReplaceAll(right, "#{client_width}", "200")); got != wayBack+" " {
+			t.Errorf("in a background session: %q", got)
+		}
 		if len(seen) != 4 {
 			t.Errorf("split %v: want all, two, one and only its key, got %v", split, seen)
 		}

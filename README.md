@@ -187,7 +187,7 @@ full text; `y` leaves it out.
   under each other.
 - Your note also shows in `gollum browse` and in that window's status bar.
 - macOS asks once whether GoLLuM may switch iTerm2 windows. A Claude Code background session
-  has no window, so it opens in place; `Ctrl-Z` comes back.
+  has no window, so it opens in place. `Ctrl-Z` comes back, as the status bar says then.
 
 ### Archive (`gollum browse`)
 

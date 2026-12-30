@@ -409,6 +409,9 @@ func (o *overviewer) mouse(msg tea.MouseMsg) tea.Cmd {
 	return nil
 }
 
+// wayBack is shown in the status bar while a background session is open over a window.
+const wayBack = "#[fg=colour179,bold]Ctrl-Z back to the list"
+
 // enter goes to the chosen session: to its window, or into it here if it runs in
 // the background.
 func (o *overviewer) enter() tea.Cmd {
@@ -424,9 +427,18 @@ func (o *overviewer) enter() tea.Cmd {
 		return o.resume(to)
 	}
 	if to.job != "" {
-		return tea.ExecProcess(exec.Command(claude.bin, "attach", to.job), func(err error) tea.Msg {
-			return wentThere{to.title(), true, err}
-		})
+		// Every key goes to the session now, so say how to leave it. Without the hint it
+		// can still be opened, so failing to show it is no reason to stop.
+		hint := func(text string) {
+			if o.popup {
+				_ = tmux("", "set-option", "-g", "@way_back", text)
+			}
+		}
+		return tea.Sequence(func() tea.Msg { hint(wayBack); return nil },
+			tea.ExecProcess(exec.Command(claude.bin, "attach", to.job), func(err error) tea.Msg {
+				hint("")
+				return wentThere{to.title(), true, err}
+			}))
 	}
 	return func() tea.Msg { return wentThere{to.title(), false, to.goThere(o.ctx)} }
 }

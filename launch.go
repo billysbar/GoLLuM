@@ -47,6 +47,7 @@ func tmuxConf(a *agent, c config) string {
 	for _, h := range []string{"#{@hints_one}", "#{E:@hints_few}", "#{E:@hints}"} {
 		right = "#{?#{e|<=|:#{e|+|:#{w:#{E:status-left}},#{e|+|:#{w:" + h + "},2}},#{client_width}}," + h + "," + right + "}"
 	}
+	right = "#{?@way_back,#{@way_back}," + right + "}"
 	return fmt.Sprintf(`
 set -g default-terminal "tmux-256color"
 set -as terminal-features ",xterm*:RGB:extkeys"
