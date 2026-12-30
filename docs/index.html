@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GoLLuM – see which Claude Code or Copilot session needs you</title>
+<meta name="description" content="See which Claude Code or Copilot CLI session is waiting for you, with your past prompts in view while it works. Free, for macOS and Linux.">
+<link rel="canonical" href="https://billysbar.github.io/GoLLuM/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="GoLLuM – see which AI coding session needs you">
+<meta property="og:description" content="And where you were in it. For Claude Code and GitHub Copilot CLI, on macOS and Linux. Free and open source.">
+<meta property="og:url" content="https://billysbar.github.io/GoLLuM/">
+<meta property="og:image" content="https://billysbar.github.io/GoLLuM/site/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  :root { color-scheme: light dark; --accent: #2f6fdd; --fg: #1d1d1f; --muted: #6e6e73; --bg: #fff; --card: #f5f5f7; }
+  @media (prefers-color-scheme: dark) { :root { --accent: #6ea3ff; --fg: #f5f5f7; --muted: #a1a1a6; --bg: #161618; --card: #232326; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 760px; margin: 0 auto; padding: 56px 24px 80px; }
+  h1 { font-size: 44px; line-height: 1.1; margin: 0 0 12px; }
+  h2 { font-size: 26px; margin: 56px 0 12px; }
+  p.lead { font-size: 21px; color: var(--muted); margin: 0 0 28px; }
+  a { color: var(--accent); }
+  .button { display: inline-block; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; padding: 12px 22px; border-radius: 10px; }
+  @media (prefers-color-scheme: dark) { .button { color: #0b1a33; } }
+  .meta { color: var(--muted); font-size: 14px; margin-top: 10px; }
+  figure { margin: 32px 0 0; background: var(--card); border-radius: 14px; padding: 14px; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 8px; }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
+  ul { padding-left: 22px; } li { margin: 6px 0; }
+  code { background: var(--card); padding: 2px 6px; border-radius: 5px; font-size: 14px; }
+  pre { background: var(--card); padding: 14px 16px; border-radius: 10px; overflow-x: auto; font-size: 14px; }
+  pre code { padding: 0; }
+  footer { color: var(--muted); font-size: 14px; margin-top: 64px; }
+  .sessions { margin-top: 36px; background: #1d1d20; color: #f5f5f7; border-radius: 14px; padding: 10px 20px; font: 14px/1.5 ui-monospace, Menlo, monospace; }
+  .sessions div { display: grid; grid-template-columns: 14px 44px 146px 96px 1fr; gap: 12px; padding: 9px 0; }
+  .sessions div + div { border-top: 1px solid #333338; }
+  .sessions i { font-style: normal; } .sessions b { color: #ff7ad9; } .sessions i, .branch, .agent { color: #a1a1a6; }
+  .sessions .need, .sessions .need i, .sessions .need b { color: #f0c36a; }
+  @media (max-width: 740px) { .sessions div { grid-template-columns: 14px 44px 1fr; } .branch, .agent { display: none; } }
+  .second { display: inline-block; font-weight: 600; padding: 12px 14px; }
+  kbd { font: 600 13px/1 ui-monospace, Menlo, monospace; background: var(--card); border: 1px solid var(--muted); border-radius: 5px; padding: 2px 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>GoLLuM</h1>
+  <p class="lead">See <strong>which AI coding session needs you</strong>, and where you were in it. For Claude Code and GitHub Copilot CLI, in your terminal.</p>
+  <a class="button" href="#before">Install</a> <a class="second" href="https://github.com/billysbar/GoLLuM">View on GitHub</a>
+  <div class="meta">Free and open source (MIT) · macOS and Linux · the name is Go + LLM</div>
+
+  <div class="sessions" role="img" aria-label="Three open sessions. api needs you: it asks to run npm publish. shop is working. site has finished, so it is your turn.">
+    <div class="need"><i>!</i><b>api</b><span class="branch">fix/payment-retry</span><span class="agent">Claude Code</span><span><strong>Needs you:</strong> allow npm publish?</span></div>
+    <div><i>●</i><b>shop</b><span class="branch">main</span><span class="agent">Copilot</span><span>Working: adding a load test</span></div>
+    <div><i>✓</i><b>site</b><span class="branch">main</span><span class="agent">Claude Code</span><span>Your turn: the plan is ready</span></div>
+  </div>
+  <div class="meta">Press <kbd>F7</kbd> for a list like this. The session that is waiting for you comes first.</div>
+
+  <h2>It was waiting for you</h2>
+  <p>You have a few sessions open in different repos. You switch to another window, thinking the first is getting on with it, and come back to find it stopped minutes ago to ask for permission.</p>
+  <p>GoLLuM’s status bar tells you when another session needs an answer. Press <kbd>F7</kbd> to see them all, and <kbd>Enter</kbd> to go to one: in your own tmux on Linux or a Mac, or in iTerm2.</p>
+  <figure><img src="demo.gif" alt="A new session starts with its history open above the agent, and the first prompt appears there. While you work, &quot;1 other needs you&quot; appears in the status bar. F7 lists every open session with its repo, branch and a recap of its goal and next step, starting at the one that needs you: it wants to run npm publish. A note is written on another." width="1200" height="760"><figcaption>A recording with example sessions. After a few seconds, “1 other needs you” appears in the status bar at the bottom, and <kbd>F7</kbd> lists the sessions.</figcaption></figure>
+
+  <h2>Your past prompts, while it works</h2>
+  <p>The history of the session you are in stays above the agent. Go back through your prompts and check what each step did, with its commands and diffs, while the agent carries on below.</p>
+  <figure><img src="history.gif" loading="lazy" alt="F2 moves into the history above the agent. On the left are the prompts, each with its time, duration and number of tools. Going up through them shows the reply to each on the right. The steps of one are opened, showing its diffs and the output of a command, and then the prompts are filtered by a word. F2 again closes the history." width="1380" height="860"><figcaption>Press <kbd>F2</kbd> to move into the history. It is made taller here with <kbd>F6</kbd>.</figcaption></figure>
+
+  <h2>Why GoLLuM</h2>
+  <ul>
+    <li><strong>Where you were.</strong> Each session shows its goal and next step, from the recap Claude Code writes, and any note you left yourself. Copilot writes no recaps, so it shows less.</li>
+    <li><strong>Both agents.</strong> Claude Code and Copilot sessions are in one list, also those you started without GoLLuM.</li>
+    <li><strong>The real agent.</strong> Approvals, slash commands and updates work as normal. GoLLuM never changes the agent’s own files.</li>
+    <li><strong>A searchable archive.</strong> Find and reread old sessions, even after the agent has deleted its own copy.</li>
+    <li><strong>No network requests.</strong> It never calls a model itself, so it uses none of your quota.</li>
+  </ul>
+
+  <h2 id="before">Before you install: your data</h2>
+  <p>GoLLuM archives <strong>every session your agent still has</strong>, including any secrets in them. The copies stay in <code>~/.local/share/gollum/</code> on your computer. Only your user can read them, but they are not encrypted. GoLLuM tells you this before it copies anything. To erase a session for good, press <kbd>D</kbd> on it in <code>gollum browse</code>. You can also <a href="https://github.com/billysbar/GoLLuM#configure">turn off automatic archiving</a>.</p>
+
+  <h2 id="install">Install</h2>
+  <p>With <a href="https://brew.sh">Homebrew</a>, on macOS or Linux:</p>
+  <pre><code>brew install --cask billysbar/tap/gollum</code></pre>
+  <p>This installs tmux too. You also need git, and Claude Code or GitHub Copilot CLI. Then run it where you would have run <code>claude</code>:</p>
+  <pre><code>gollum            # Claude Code
+gollum copilot    # Copilot</code></pre>
+  <p>There are also <a href="https://github.com/billysbar/GoLLuM/releases/latest">downloads</a>, and <a href="https://github.com/billysbar/GoLLuM#install">other ways to install it</a>. The <a href="https://github.com/billysbar/GoLLuM#readme">README</a> covers every key and setting.</p>
+
+  <h2>More apps by the same developer</h2>
+  <ul>
+    <li><a href="https://billysbar.github.io/GoPhotoSort/"><strong>GoPhotoSort</strong></a>: a command-line tool that sorts photos and videos into folders by location and date. Open source.</li>
+    <li><a href="https://billysbar.github.io/GoTodo/"><strong>GoTodo</strong></a>: a fast to-do list in the macOS menu bar. Open source.</li>
+    <li><a href="https://billysbar.github.io/GoMeet/"><strong>GoMeet</strong></a>: today's meetings in the menu bar, with alerts before each one. Open source.</li>
+    <li><a href="https://usegonogo.com/"><strong>GoNoGo</strong></a>: a free Chrome and Edge extension that flags hotel listings that allow pets, so you can avoid them. Closed source.</li>
+  </ul>
+
+  <footer>
+    <a href="https://github.com/billysbar/GoLLuM">Source on GitHub</a> · <a href="https://github.com/billysbar/GoLLuM/issues">Report a problem</a> · MIT licence © 2026 Alan Dodson<br>
+    An independent project, not affiliated with or endorsed by Anthropic, GitHub or Middle-earth Enterprises.
+  </footer>
+</main>
+</body>
+</html>
