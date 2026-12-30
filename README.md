@@ -6,9 +6,12 @@
 
 You have several Claude Code or GitHub Copilot CLI sessions open, in different repos.
 You want to know what each one is doing, how far it has got, and which one is waiting
-for you. GoLLuM is a terminal tool, written in Go, that tells you:
+for you. GoLLuM is a terminal tool, written in Go, that keeps a list of them. Simplified, it
+looks like this:
 
-![A new session starts with its history open above the agent, and the first prompt appears there. While you work, "1 other needs you" appears in the status bar. F7 lists every open session with its repo, branch and a recap of its goal and next step, starting at the one that needs you: it wants to run npm publish. A note is written on another.](docs/demo.gif)
+![Three open sessions in three repos. The first, api, needs you: it asks whether to allow npm publish. In shop, Copilot is working on a load test. In site the plan is ready, so it is your turn.](docs/sessions.png)
+
+It tells you:
 
 - **Which session needs you.** The status bar counts the other sessions that are waiting
   for an answer. `F7`, or a click on that message, lists them, and `Enter` takes you to one:
@@ -19,7 +22,10 @@ for you. GoLLuM is a terminal tool, written in Go, that tells you:
 - **What you had closed.** Sessions of the last week, ready to resume, and an archive of
   all of them that you can search.
 
-So you can work in one window and let the status bar tell you when another needs you.
+So you can work in one window and let the status bar tell you when another needs you. In this
+recording it does so after a few seconds, and `F7` opens the list:
+
+![A new session starts with its history open above the agent, and the first prompt appears there. While you work, "1 other needs you" appears in the status bar. F7 lists every open session with its repo, branch and a recap of its goal and next step, starting at the one that needs you: it wants to run npm publish. A note is written on another.](docs/demo.gif)
 
 The history of the session you are in opens above the agent. Press `F2` to move into it,
 scroll through your prompts, read the reply to each, and open its steps to see every command
