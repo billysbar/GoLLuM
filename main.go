@@ -120,7 +120,9 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		return a.recordSession(os.Stdin, args[2])
+		err = a.recordSession(os.Stdin, args[2])
+		debugf("%s reported a session, error: %v", a.name, err)
+		return err
 	case "_run": // internal: bottom pane
 		if len(args) < 2 {
 			return errors.New("_run needs an agent")

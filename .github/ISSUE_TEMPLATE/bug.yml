@@ -31,6 +31,13 @@ body:
         copilot --version:
     validations:
       required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Debug log
+      description: >-
+        If you can, start gollum with GOLLUM_DEBUG=1, make it happen again, and paste
+        ~/.local/share/gollum/debug.log. It can name your folders, so look through it first.
   - type: input
     id: system
     attributes:

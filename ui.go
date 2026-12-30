@@ -228,6 +228,9 @@ func (m *model) countOthers() tea.Cmd {
 		if err == nil && n != was {
 			err = showNeed(n)
 		}
+		if err != nil {
+			debugf("count sessions: %v", err)
+		}
 		return counted{n, where, noted, err}
 	}
 }
@@ -475,6 +478,9 @@ func (m *model) refresh() {
 	}
 	read := m.tr.offset
 	changed, err := m.tr.poll()
+	if err != nil && m.err == nil {
+		debugf("read session: %v", err)
+	}
 	m.err = err
 	if m.tr.offset < read { // rewritten, so the prompt asked about may be gone
 		m.ask = ""

@@ -101,9 +101,13 @@ func listClaude(ctx context.Context, maxAge time.Duration) ([]listing, error) {
 		return nil, nil // only Copilot is installed
 	}
 	if err != nil {
+		debugf("list sessions: %v", err)
 		return nil, listingFailed(err)
 	}
 	out, err := parseListing(b)
+	if err != nil {
+		debugf("list sessions: %v", err)
+	}
 	if err == nil && cache != "" && os.MkdirAll(filepath.Dir(cache), 0o700) == nil {
 		_ = writeAtomic(cache, b) // without it the next window asks for itself
 	}
@@ -191,7 +195,9 @@ func (w *watcher) read(path string) *transcript {
 		}
 		w.seen[path] = tr
 	}
-	_, _ = tr.poll() // what was read before is still worth showing
+	if _, err := tr.poll(); err != nil { // what was read before is still worth showing
+		debugf("read session: %v", err)
+	}
 	return tr
 }
 

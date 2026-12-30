@@ -98,6 +98,7 @@ func findPlace(ctx context.Context, dir string, trusted bool) (place, bool) {
 		out, err = git("status", "--porcelain", "--ignore-submodules=dirty")
 	}
 	if err != nil {
+		debugf("count changed files: %v", err)
 		p.changed = -1
 	} else if out != "" {
 		p.changed = strings.Count(out, "\n") + 1
