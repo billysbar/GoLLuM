@@ -22,7 +22,8 @@ So you can work in one window and let the status bar tell you when another needs
 
 The history of the session you are in opens above the agent. Press `F2` to move into it,
 scroll through your prompts, read the reply to each, and open its steps to see every command
-and diff. `F4` gives the agent the whole window:
+and diff. `F4` gives the agent the whole window. Here the history has been made taller with
+`F6`:
 
 ![F2 moves into the history above the agent. On the left are the prompts, each with its time, duration and number of tools. Going up through them shows the reply to each on the right. The steps of one are opened, showing its diffs and the output of a command, and then the prompts are filtered by a word. F2 again closes the history.](docs/history.gif)
 
