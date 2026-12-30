@@ -38,8 +38,10 @@ calls a model itself.
 - **Going to another session's window needs iTerm2.** The rest works in any terminal.
 - **On Linux, copying** needs `xclip`, `xsel` or `wl-clipboard`, or a terminal that lets
   programs copy (OSC 52), which also works over SSH.
-- **Copilot shows less.** It writes no recaps, and its sessions are listed as open only if
-  they were started with `gollum`. Claude Code's are listed however they were started.
+- **Copilot shows less, because it provides less.** Unlike Claude Code, it writes no recaps
+  and has no command that says which sessions are open. So GoLLuM lists open Copilot
+  sessions only if they were started with `gollum`, and Claude Code's however they were
+  started.
 
 ## Install
 
