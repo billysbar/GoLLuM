@@ -29,8 +29,9 @@ Use
 
   On a Mac, hold Fn as well if these keys change the brightness or the music instead.
   F7 lists every open session, with its repo and where it had got to.
-  The history of your prompts is above the agent. F4 closes it, or opens it again, and
-  the next start is as you left it. F2 moves into it, and back. Ctrl-C twice exits.
+  The history of your prompts is above the agent. F5 and F6 make it smaller and larger.
+  F4 closes it, or opens it again, and the next start is as you left it. F2 moves into
+  it, and back. Ctrl-C twice exits.
 
 Your data
   GoLLuM makes no network requests of its own. It archives full transcripts,

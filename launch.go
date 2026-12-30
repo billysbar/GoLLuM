@@ -32,7 +32,7 @@ func tmuxConf(a *agent, c config) string {
 	k := c.Keys
 	change := `if -F "#{pane_index}" "select-pane -t :.0" "select-pane -t :.1 ; resize-pane -Z"`
 	zoomed := "#{&&:#{window_zoomed_flag},#{==:#{pane_index},0}}"
-	hints := fmt.Sprintf("#{?pane_index,%[1]s history · %[3]s #{?window_zoomed_flag,split view,full window},%[1]s back to agent · %[2]s zoom · %[4]s/%[5]s resize} · %[6]s sessions",
+	hints := fmt.Sprintf("#{?pane_index,%[1]s history · %[3]s #{?window_zoomed_flag,split view,full window · %[4]s/%[5]s resize},%[1]s back to agent · %[2]s zoom · %[4]s/%[5]s resize} · %[6]s sessions",
 		k.Switch, k.Zoom, k.Hide, k.Shrink, k.Grow, k.Live)
 	few := fmt.Sprintf("#{?pane_index,%[1]s history,%[1]s back to agent} · %[2]s sessions", k.Switch, k.Live)
 	if c.Split {

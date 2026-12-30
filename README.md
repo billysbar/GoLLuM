@@ -75,8 +75,9 @@ which holds the archive, and `~/.config/gollum`. The agents keep their own sessi
 
 1. Run `gollum` where you would have run `claude`, or `gollum copilot` for Copilot.
 2. Work as usual. Your prompts and their replies collect in the history above the agent.
-   Press `F4` to close it and give the agent the whole window, or to open it again. The next
-   start is as you left it, except that a window under 30 lines high starts with it closed.
+   Press `F5` or `F6` to make it smaller or larger, or drag the border. Press `F4` to close
+   it and give the agent the whole window, or to open it again. The next start is as you left
+   it, except that a window under 30 lines high starts with it closed.
 3. Press `F2` to move into the history, and `F7` to see every open session.
 
 The status bar at the bottom shows the repo, branch, number of changed files and agent.

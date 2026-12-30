@@ -139,18 +139,19 @@ func (m *model) listW() int {
 // welcome says what this pane is for, as it is empty in a new session.
 func welcome(c config, mac bool) string {
 	keys := []keyHelp{
+		{c.Keys.Shrink + " " + c.Keys.Grow, "shrink or grow this, or drag the border"},
 		{c.Keys.Hide, "give the agent the whole window, and back"},
-		{c.Keys.Switch, "come here, to choose a prompt and open its steps"},
+		{c.Keys.Switch, "come here, to pick a prompt and open its steps"},
 		{c.Keys.Live, "list every open session"},
 	}
-	out := bold.Render("Your prompts and their replies will appear here.") + "\nType below to begin.\n"
+	out := bold.Render("Your prompts and their replies will appear here.") + " Type below to begin."
 	fn := false
 	for _, k := range keys {
 		out += "\n" + title.Render(k.keys) + "  " + k.does
 		fn = fn || strings.HasPrefix(k.keys, "F")
 	}
 	if mac && fn {
-		out += "\n\n" + dim.Render("Hold Fn as well if they change the brightness or the music.")
+		out += "\n" + dim.Render("Hold Fn too if they change brightness or music.")
 	}
 	return out
 }

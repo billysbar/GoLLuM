@@ -249,8 +249,8 @@ func TestHintWithoutFocus(t *testing.T) {
 
 func TestWelcome(t *testing.T) {
 	var c config
-	c.Keys.Switch, c.Keys.Hide, c.Keys.Live = "M-h", "F4", "F7"
-	if s := ansi.Strip(welcome(c, true)); !strings.Contains(s, "M-h  come here") || !strings.Contains(s, "Hold Fn") {
+	c.Keys.Switch, c.Keys.Hide, c.Keys.Shrink, c.Keys.Grow, c.Keys.Live = "M-h", "F4", "M-j", "M-k", "F7"
+	if s := ansi.Strip(welcome(c, true)); !strings.Contains(s, "M-h  come here") || !strings.Contains(s, "M-j M-k  shrink or grow") || !strings.Contains(s, "Hold Fn") {
 		t.Fatal(s)
 	}
 	if s := welcome(c, false); strings.Contains(s, "Hold Fn") {
@@ -261,7 +261,19 @@ func TestWelcome(t *testing.T) {
 		t.Fatal("no function keys are used")
 	}
 	m := newModel(transcript{}, "dark")
-	m.state, m.welcome = "x", welcome(c, false)
+	// All of it fits in the smallest window that starts with the history open: without its
+	// status bar, the agent's share and the line between them.
+	c.Keys.Shrink, c.Keys.Grow, c.Keys.Switch, c.Keys.Live = "F5", "F6", "F2", "F7"
+	m.state, m.welcome = "x", welcome(c, true)
+	h := minBoth - 1
+	h -= h*m.size.AgentPct/100 + 1
+	for _, w := range []int{80, 120} {
+		m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+		if v := ansi.Strip(m.View()); !strings.Contains(v, "Your prompts and") || !strings.Contains(v, "Hold Fn") {
+			t.Fatalf("cut off at %d by %d:\n%s", w, h, v)
+		}
+	}
+	m.welcome = welcome(c, false)
 	for _, size := range [][2]int{{120, 14}, {minListW + minOutW, 6}} {
 		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		checkFrame(t, m.View(), size[0], size[1])

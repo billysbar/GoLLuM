@@ -82,7 +82,7 @@ func TestSwitchKeyFollowsLayout(t *testing.T) {
 	}{
 		{false, []string{
 			`bind -n M-h if -F "#{pane_index}" "select-pane -t :.0" "select-pane -t :.1 ; resize-pane -Z"`,
-			"#{?pane_index,M-h history · M-x #{?window_zoomed_flag,split view,full window},M-h back to agent · F3 zoom · F5/F6 resize} · F9 sessions",
+			"#{?pane_index,M-h history · M-x #{?window_zoomed_flag,split view,full window · F5/F6 resize},M-h back to agent · F3 zoom · F5/F6 resize} · F9 sessions",
 			"#{?#{&&:#{window_zoomed_flag},#{==:#{pane_index},0}}, (zoomed),}",
 		}},
 		{true, []string{
@@ -189,6 +189,30 @@ func TestHistoryOpen(t *testing.T) {
 		if got := historyOpen(config{Split: tc.split}, layout{HistoryClosed: tc.closed}, tc.width, tc.height); got != tc.want {
 			t.Errorf("%+v: open = %v", tc, got)
 		}
+	}
+}
+
+func TestLoadLayout(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	path, err := dataPath("layout.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"agent_pct":39,"list_pct":40,"history_closed":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := loadLayout(), (layout{65, 40, true}); got != want {
+		t.Errorf("from an earlier version: %+v, want %+v", got, want)
+	}
+	want := layout{45, 40, false}
+	if err := want.save(); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadLayout(); got != want {
+		t.Errorf("saved: %+v, want %+v", got, want)
 	}
 }
 

@@ -62,13 +62,15 @@ func loadConfig() (config, error) {
 
 // layout is remembered between launches.
 type layout struct {
-	AgentPct      int  `json:"agent_pct"`
+	// Named agent_pct before the history stayed open beside the agent. Sizes chosen
+	// then, for a history opened only to be read, are left behind on purpose.
+	AgentPct      int  `json:"agent_share"`
 	ListPct       int  `json:"list_pct"`
 	HistoryClosed bool `json:"history_closed"` // the agent had the whole window
 }
 
 func loadLayout() layout {
-	l := layout{AgentPct: 50, ListPct: 33}
+	l := layout{AgentPct: 65, ListPct: 33}
 	if path, err := dataPath("layout.json"); err == nil {
 		if b, err := os.ReadFile(path); err == nil {
 			_ = json.Unmarshal(b, &l) // a damaged file only costs the saved sizes
