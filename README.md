@@ -283,3 +283,19 @@ and made-up ones for the list. The conversation in `history` is made up too.
 
 The name is Go + LLM. An independent project, not affiliated with or endorsed by
 Anthropic, GitHub or Middle-earth Enterprises.
+
+---
+
+<h3 align="center">More apps by the same developer</h3>
+
+<div align="center">
+
+| App | What it is |
+| :-- | :-- |
+| 🔖 **GoLLuM** *(this app)* | A terminal tool that shows which Claude Code and Copilot CLI sessions need you, and where you were in each · open source |
+| 📸 [**GoPhotoSort**](https://github.com/billysbar/GoPhotoSort) | A command-line tool that sorts photos and videos into folders by location and date · open source |
+| ✅ [**GoTodo**](https://github.com/billysbar/GoTodo) | A fast to-do list in the macOS menu bar · open source |
+| 🔔 [**GoMeet**](https://github.com/billysbar/GoMeet) | Today's meetings in the menu bar, with alerts before each one · open source |
+| 🚦 [**GoNoGo**](https://usegonogo.com/) | A free Chrome and Edge extension that flags hotel listings that allow pets · closed source |
+
+</div>
