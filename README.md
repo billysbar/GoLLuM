@@ -8,7 +8,7 @@ You have several Claude Code or GitHub Copilot CLI sessions open, in different r
 You want to know what each one is doing, how far it has got, and which one is waiting
 for you. GoLLuM is a terminal tool, written in Go, that tells you:
 
-![A status bar says that another session needs an answer. F7 lists every open session with its repo, branch and a recap of its goal and next step. A note is written on one, and then F2 opens the history of the current session.](docs/demo.gif)
+![While you work, "1 other needs you" appears in the status bar. F7 lists every open session with its repo, branch and a recap of its goal and next step, starting at the one that needs you: it wants to run npm publish. A note is written on another.](docs/demo.gif)
 
 - **Which session needs you.** The status bar counts the other sessions that are waiting
   for an answer. `F7`, or a click on that message, lists them.
@@ -18,9 +18,12 @@ for you. GoLLuM is a terminal tool, written in Go, that tells you:
 - **What you had closed.** Sessions of the last week, ready to resume, and an archive of
   all of them that you can search.
 
-So you can work in one window and let the status bar tell you when another needs you:
+So you can work in one window and let the status bar tell you when another needs you.
 
-![The status bar shows the repo, branch and changed files. While you work, "1 other needs you" appears in it. F7 opens the list of sessions with that one chosen: it wants to run npm publish.](docs/bar.gif)
+`F2` opens the history of the session you are in. Scroll through your prompts, read the
+reply to each, and open its steps to see every command and diff:
+
+![F2 opens the history above the agent. On the left are the prompts, each with its time, duration and number of tools. Going up through them shows the reply to each on the right. The steps of one are opened, showing its diffs and the output of a command, and then the prompts are filtered by a word.](docs/history.gif)
 
 You work in the real, unmodified agent, so approvals, slash commands, diffs and updates
 all work as normal. GoLLuM runs it in a private [tmux](https://github.com/tmux/tmux),
@@ -103,7 +106,7 @@ Where to put that line depends on where you want Copilot:
 
 `gollum live` and `F7` always show both agents.
 
-![A Copilot session with GoLLuM's status bar. F7 lists it among the Claude Code sessions, and F2 opens its history.](docs/copilot.gif)
+![A Copilot session with GoLLuM's status bar. F7 lists it among the Claude Code sessions.](docs/copilot.gif)
 
 ## Commands
 
@@ -258,10 +261,10 @@ through `CLAUDE_CONFIG_DIR` and `COPILOT_HOME` if those are set.
 gofmt -l . && go vet ./... && go test -race ./...
 ```
 
-`./docs/demo.sh` records the first GIF again, `./docs/demo.sh bar` the second and
-`./docs/demo.sh copilot` the third, using [VHS](https://github.com/charmbracelet/vhs), a
-short real session of the agent and made-up ones for the list. [RELEASING.md](RELEASING.md)
-says how to make a release.
+`./docs/demo.sh` records the first GIF again, and `./docs/demo.sh history` or `copilot` the
+others, using [VHS](https://github.com/charmbracelet/vhs), a short real session of the agent
+and made-up ones for the list. The conversation in `history` is made up too.
+[RELEASING.md](RELEASING.md) says how to make a release.
 
 ## Licence
 

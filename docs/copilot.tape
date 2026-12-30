@@ -40,9 +40,3 @@ Down
 Sleep 3s
 Escape
 Sleep 1500ms
-
-# The history of this one.
-Alt+h
-Sleep 4s
-Alt+h
-Sleep 1500ms

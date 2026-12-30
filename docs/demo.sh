@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Records docs/demo.gif, docs/bar.gif with "demo.sh bar", or docs/copilot.gif with
+# Records docs/demo.gif, docs/history.gif with "demo.sh history", or docs/copilot.gif with
 # "demo.sh copilot". Needs vhs, tmux, git, python3 and a signed-in Claude Code, or for the
 # last one a signed-in Copilot CLI.
-# The window is a real session in a new folder, so it uses a little quota. The other
-# sessions are made up. Look through the result before publishing it: the agent's own
+# The window is a real session in a new folder, so it uses a little quota, except for
+# history, which resumes a made-up one and asks nothing. The other sessions are made up. Look through the result before publishing it: the agent's own
 # window is in the picture.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,7 +13,8 @@ tape=${1:-demo}
 repos=$HOME/gollum-demo
 mkdir "$repos" # fails rather than touching a folder that exists
 work=$(mktemp -d)
-trap 'rm -rf "$work" "$repos"' EXIT
+resumed=
+trap 'rm -rf "$work" "$repos"; [ -z "$resumed" ] || { rm -f "$resumed"; rmdir "${resumed%/*}" 2>/dev/null; }' EXIT
 mkdir -p "$work/bin" "$work/config/gollum" "$work/agent" "$work/copilot" "$work/tmp"
 
 go build -o "$work/bin/gollum" .
@@ -85,12 +86,24 @@ git -C "$repos/greeter" add greet.py
 git -C "$repos/greeter" -c user.name=demo -c user.email=demo@example.com commit -q -m "Greet"
 
 python3 docs/demo_sessions.py "$work/agent" "$repos"
-if [ "$tape" = bar ]; then
+if [ "$tape" = demo ]; then
 	cp "$work/agent/quiet.json" "$work/agent/listing.json"
 	echo 'print(greet("Sam"))' >>"$repos/greeter/greet.py" # for the bar to count
 fi
 
 export DEMO_PROJECT=$repos/greeter
+if [ "$tape" = history ]; then
+	DEMO_PROJECT=$repos/shop
+	cp "$work/agent/quiet.json" "$work/agent/listing.json"
+	touch "$repos/shop/checkout.go" "$repos/shop/load_test.go"
+	# Claude Code resumes only what is in its own folder, so it goes there for now.
+	DEMO_SESSION=$(python3 -c 'import uuid; print(uuid.uuid4())')
+	export DEMO_SESSION
+	folder=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$(printf %s "$DEMO_PROJECT" | sed 's/[^A-Za-z0-9]/-/g')
+	mkdir -p "$folder"
+	resumed=$folder/$DEMO_SESSION.jsonl
+	python3 docs/demo_history.py "$resumed" "$DEMO_PROJECT"
+fi
 export PATH="$work/bin:$PATH" XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" TMPDIR="$work/tmp"
 export CLAUDE_CONFIG_DIR="$work/agent" COPILOT_HOME="$work/copilot"
 for v in $(env | grep -oE '^CLAUDE_CODE_[A-Z_]*|^CLAUDECODE|^ANTHROPIC_[A-Z_]*|^TMUX[A-Z_]*'); do unset "$v"; done
