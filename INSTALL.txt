@@ -28,7 +28,8 @@ Use
     gollum --help        everything else
 
   On a Mac, hold Fn as well if these keys change the brightness or the music instead.
-  F7 lists every open session, with its repo and where it had got to.
+  F7 lists every open session, with its repo and where it had got to. Enter goes to one,
+  if your sessions are in windows of your own tmux, or of iTerm2 on a Mac.
   The history of your prompts is above the agent. F5 and F6 make it smaller and larger.
   F4 closes it, or opens it again, and the next start is as you left it. F2 moves into
   it, and back. Ctrl-C twice exits.

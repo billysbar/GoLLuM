@@ -27,6 +27,8 @@ func liveWorld(t *testing.T, listing string) (dir string) {
 	}
 	t.Setenv("PATH", bin+":/bin:/usr/bin")
 	t.Setenv("TMPDIR", dir)
+	t.Setenv("TMUX_TMPDIR", dir) // the developer may have a tmux of their own
+	t.Setenv("TMUX", "")
 	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "data"))
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("HOME", dir)

@@ -578,20 +578,26 @@ func (s liveSession) goThere(ctx context.Context) error {
 	if tty == "" {
 		return errors.New("its window was not found")
 	}
+	front, done, err := goToPane(ctx, tty)
+	if done || err != nil {
+		return err
+	}
 	// Long enough to answer when macOS asks whether this is allowed.
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	var problem bytes.Buffer
-	c := exec.CommandContext(ctx, "osascript", "-e", focusScript, tty)
+	c := exec.CommandContext(ctx, "osascript", "-e", focusScript, front)
 	c.Stderr = &problem
 	out, err := c.Output()
 	switch {
+	case errors.Is(err, exec.ErrNotFound) && front != tty:
+		return errors.New("your other tmux window shows it now, but only iTerm2 windows can be brought to the front")
 	case errors.Is(err, exec.ErrNotFound):
-		return errors.New("only iTerm2 windows can be switched to")
+		return errors.New("only windows of iTerm2 or your own tmux can be switched to")
 	case err != nil:
 		return errors.New(oneLine(problem.String() + " " + err.Error()))
 	case strings.TrimSpace(string(out)) != "ok":
-		return errors.New("it is not in an iTerm2 window")
+		return errors.New("it is not in a window of iTerm2 or your own tmux")
 	}
 	return nil
 }

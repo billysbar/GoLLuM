@@ -209,7 +209,7 @@ func TestResumeFromBrowser(t *testing.T) {
 		}
 		for answer, want := range map[string]string{
 			`[ "$3" = /dev/ttys9 ] && echo ok`: "went to its window",
-			"echo none":                        "already open in another window: it is not in an iTerm2 window",
+			"echo none":                        "already open in another window: it is not in a window of iTerm2 or your own tmux",
 		} {
 			script(t, "osascript", answer)
 			pressResume(b)

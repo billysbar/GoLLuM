@@ -11,7 +11,8 @@ for you. GoLLuM is a terminal tool, written in Go, that tells you:
 ![A new session starts with its history open above the agent, and the first prompt appears there. While you work, "1 other needs you" appears in the status bar. F7 lists every open session with its repo, branch and a recap of its goal and next step, starting at the one that needs you: it wants to run npm publish. A note is written on another.](docs/demo.gif)
 
 - **Which session needs you.** The status bar counts the other sessions that are waiting
-  for an answer. `F7`, or a click on that message, lists them.
+  for an answer. `F7`, or a click on that message, lists them, and `Enter` takes you to one:
+  in [your own tmux](#on-linux-or-in-your-own-tmux) on Linux or a Mac, or in iTerm2.
 - **Where you were.** Each session shows its goal, how far it got and the next step,
   from the recap Claude Code writes, and any note you left yourself.
 - **Which repo it is.** The repo, branch and uncommitted changes, in a colour of its own.
@@ -40,7 +41,8 @@ calls a model itself.
   time. See [Your data](#your-data).
 - **macOS or Linux, not Windows.** It is developed on macOS. The tests also pass on Linux,
   but it has had no everyday use there yet, so reports are welcome.
-- **Going to another session's window needs iTerm2.** The rest works in any terminal.
+- **Going to another session's window needs [your own tmux](#on-linux-or-in-your-own-tmux) or
+  iTerm2.** The rest works in any terminal.
 - **On Linux, copying** needs `xclip`, `xsel` or `wl-clipboard`, or a terminal that lets
   programs copy (OSC 52), which also works over SSH.
 - **Copilot shows less, because it provides less.** Unlike Claude Code, it writes no recaps.
@@ -86,6 +88,26 @@ The status bar at the bottom shows the repo, branch, number of changed files and
 **On a Mac, `F2` and `F7` may change the brightness or the music instead.** Hold `Fn` as
 well, or turn on *Use F1, F2, etc. keys as standard function keys* in System Settings →
 Keyboard → Keyboard Shortcuts → Function Keys. You can also [choose other keys](#configure).
+
+## On Linux, or in your own tmux
+
+Start your sessions in windows or panes of one tmux, and `F7` then `Enter` takes you straight
+to the one that needs you. It works in any terminal, over SSH too, and there is nothing to
+set up:
+
+```sh
+tmux              # your own, as usual
+gollum            # in one window, and again in others
+```
+
+- It also finds sessions you started there with plain `claude` or `copilot`.
+- `o` in `gollum browse` goes to a session that is already open in the same way.
+- Your tmux and its keys are left as they are. GoLLuM's private one runs inside a pane of it.
+- If the session is in a tmux that no terminal is showing, GoLLuM gives you the command to
+  attach to it.
+
+Without a tmux of your own, `F7` still shows which session needs you, and only iTerm2 on a Mac
+can be told to bring its window forward.
 
 ## Claude Code or Copilot?
 
@@ -187,6 +209,7 @@ full text; `y` leaves it out.
 - You are told if another session is open in the same folder, as the two could change files
   under each other.
 - Your note also shows in `gollum browse` and in that window's status bar.
+- `Enter` can go to windows of [your own tmux](#on-linux-or-in-your-own-tmux) and of iTerm2.
 - macOS asks once whether GoLLuM may switch iTerm2 windows. A Claude Code background session
   has no window, so it opens in place. `Ctrl-Z` comes back, as the status bar says then.
 
