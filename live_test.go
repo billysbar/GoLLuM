@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,7 +16,8 @@ import (
 )
 
 // liveWorld gives a test its own agents, archive folder and GoLLuM windows. The
-// tmux it installs knows only sockets with a "tty" file beside them.
+// tmux it installs knows only sockets with a "tty" file beside them, and their panes
+// from a "panes" file. Its ps knows only what copilotAlone adds.
 func liveWorld(t *testing.T, listing string) (dir string) {
 	t.Helper()
 	dir = t.TempDir()
@@ -29,7 +31,8 @@ func liveWorld(t *testing.T, listing string) (dir string) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("HOME", dir)
 	t.Setenv("COPILOT_HOME", filepath.Join(dir, "copilot"))
-	script(t, "tmux", `cat "$(dirname "$2")/tty"`)
+	script(t, "tmux", `case $3 in list-panes) f=panes;; *) f=tty;; esac; cat "$(dirname "$2")/$f"`)
+	script(t, "ps", `cat "$HOME/ps"`)
 	if listing != "" {
 		appendTo(t, filepath.Join(dir, "listing"), listing)
 		script(t, "claude", `echo asked >>"$HOME/asked"; cat "$HOME/listing"`)
@@ -65,6 +68,26 @@ func copilotWindow(t *testing.T, dir, id, events string, alive bool) {
 	if alive {
 		appendTo(t, filepath.Join(run, "tty"), "/dev/ttys9\n")
 	}
+}
+
+// copilotAlone adds a session that a Copilot started without GoLLuM has open. The pid
+// must be one that is running.
+func copilotAlone(t *testing.T, dir, id, events string, pid int, tty, command string) {
+	t.Helper()
+	folder := filepath.Join(dir, "copilot", "session-state", id)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if events != "" {
+		appendTo(t, filepath.Join(folder, "events.jsonl"), events)
+	}
+	lock := filepath.Join(folder, fmt.Sprintf("inuse.%d.lock", pid))
+	appendTo(t, lock, fmt.Sprintln(pid))
+	old := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(lock, old, old); err != nil {
+		t.Fatal(err)
+	}
+	appendTo(t, filepath.Join(dir, "ps"), fmt.Sprintf("%5d %-8s %s\n", pid, tty, command))
 }
 
 const (
@@ -146,6 +169,89 @@ func TestLook(t *testing.T) {
 	}
 	if got := w.copilots(context.Background())[0].detail; got != "It is out." {
 		t.Fatalf("detail = %q", got)
+	}
+}
+
+func TestCopilotWithoutGoLLuM(t *testing.T) {
+	const command = "/opt/copilot-darwin-arm64/copilot --resume"
+	me := os.Getpid()
+	ended := exec.Command("true")
+	if err := ended.Run(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name         string
+		events       string
+		pid          int
+		tty, command string
+		want         bool
+	}{
+		{"open", copilotAsked, me, "ttys004", command, true},
+		{"on Linux", copilotAsked, me, "pts/4", command, true},
+		{"nothing typed yet", "", me, "ttys004", command, false},
+		{"killed", copilotAsked, ended.Process.Pid, "ttys004", command, false},
+		{"killed, and its number used again", copilotAsked, me, "ttys004", "vim notes", false},
+		{"no terminal on macOS", copilotAsked, me, "??", command, false},
+		{"no terminal on Linux", copilotAsked, me, "?", command, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := liveWorld(t, "")
+			copilotAlone(t, dir, "alone", tc.events, tc.pid, tc.tty, tc.command)
+			var w watcher
+			rows, err := w.look(context.Background(), 0)
+			if err != nil || len(rows) == 1 != tc.want {
+				t.Fatalf("%+v, %v", rows, err)
+			}
+			s, open := openSession(context.Background(), copilot, "alone")
+			if open != tc.want {
+				t.Fatalf("open = %v", open)
+			}
+			if !tc.want {
+				return
+			}
+			if got := names(rows); got != "0 publish it: Allow: npm publish" || rows[0].tty != "/dev/"+tc.tty || s.tty != rows[0].tty {
+				t.Fatalf("%s on %s, %s", got, rows[0].tty, s.tty)
+			}
+			if n, _ := w.othersNeedYou(context.Background(), ""); n != 1 {
+				t.Fatalf("others = %d", n)
+			}
+		})
+	}
+}
+
+// A window's own Copilot has locks as well, which must not list it twice.
+func TestCopilotLocksInWindows(t *testing.T) {
+	const command = "copilot --plugin-dir x"
+	dir := liveWorld(t, "")
+	run := filepath.Join(dir, "gollum-first")
+	copilotWindow(t, dir, "first", copilotAsked, true)
+	appendTo(t, filepath.Join(run, "panes"), "/dev/ttys020\n/dev/ttys021\n")
+	appendTo(t, filepath.Join(run, "tmux.sock"), "")
+	copilotAlone(t, dir, "first", "", os.Getpid(), "ttys021", command)
+	look := func() string {
+		t.Helper()
+		var out []string
+		var w watcher
+		for _, s := range w.copilots(context.Background()) {
+			out = append(out, s.id+" "+s.tty)
+		}
+		return strings.Join(out, ", ")
+	}
+	if got := look(); got != "first /dev/ttys9" {
+		t.Fatal(got)
+	}
+
+	// After /resume the lock has moved, and the window does not know yet.
+	if err := os.Remove(filepath.Join(dir, "copilot", "session-state", "first", fmt.Sprintf("inuse.%d.lock", os.Getpid()))); err != nil {
+		t.Fatal(err)
+	}
+	copilotAlone(t, dir, "second", copilotAsked, os.Getpid(), "ttys021", command)
+	if got := look(); got != "first /dev/ttys9" {
+		t.Fatal(got)
+	}
+	// It must still not be opened a second time, and going to it needs the outer terminal.
+	if s, open := openSession(context.Background(), copilot, "second"); !open || s.tty != "/dev/ttys9" {
+		t.Fatalf("%v, %q", open, s.tty)
 	}
 }
 

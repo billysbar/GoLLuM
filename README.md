@@ -38,10 +38,8 @@ calls a model itself.
 - **Going to another session's window needs iTerm2.** The rest works in any terminal.
 - **On Linux, copying** needs `xclip`, `xsel` or `wl-clipboard`, or a terminal that lets
   programs copy (OSC 52), which also works over SSH.
-- **Copilot shows less, because it provides less.** Unlike Claude Code, it writes no recaps
-  and has no command that says which sessions are open. So GoLLuM lists open Copilot
-  sessions only if they were started with `gollum`, and Claude Code's however they were
-  started.
+- **Copilot shows less, because it provides less.** Unlike Claude Code, it writes no recaps.
+  Open sessions of both are listed, whether or not they were started with `gollum`.
 
 ## Install
 
@@ -247,6 +245,9 @@ through `CLAUDE_CONFIG_DIR` and `COPILOT_HOME` if those are set.
   skipped, and the raw text is archived so it can be read again after a fix.
 - Seeing which Claude Code sessions are open, in `F7`, `gollum live` and the status bar,
   needs a version with `claude agents --json`.
+- Copilot has no command for that. Its sessions started without `gollum` are found from lock
+  files it does not document, so an update to Copilot could hide them. They are listed from
+  their first prompt.
 - A resumed Copilot session appears after your next prompt, not immediately.
 - Replies appear in finished chunks, not word by word.
 - Subagent conversations are not shown.

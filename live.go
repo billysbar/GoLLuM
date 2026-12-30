@@ -251,21 +251,15 @@ type copilotSession struct {
 	path string
 }
 
-// copilots finds Copilot sessions, which only GoLLuM's own windows give away.
+// copilots finds Copilot sessions: those in GoLLuM's own windows, then any others.
 func (w *watcher) copilots(ctx context.Context) []copilotSession {
 	var out []copilotSession
-	for _, win := range openWindows() {
-		if filepath.Base(win.path) != "events.jsonl" {
-			continue
-		}
-		tty := win.tty(ctx)
-		if tty == "" {
-			continue
-		}
-		tr := w.read(win.path)
+	found := map[string]bool{}
+	add := func(path string, started time.Time, tty string) {
+		tr := w.read(path)
 		s := liveSession{
-			id: sessionID(win.path), agent: copilot,
-			state: copilotState(tr, win.started), since: win.started, tty: tty,
+			id: sessionID(path), agent: copilot,
+			state: copilotState(tr, started), since: started, tty: tty,
 		}
 		if len(tr.turns) > 0 {
 			s.name = oneLine(tr.turns[0].prompt)
@@ -274,7 +268,110 @@ func (w *watcher) copilots(ctx context.Context) []copilotSession {
 		if len(tr.asks) > 0 {
 			s.detail = "Allow: " + oneLine(tr.asks[0].what)
 		}
-		out = append(out, copilotSession{s, win.path})
+		found[s.id] = true
+		out = append(out, copilotSession{s, path})
+	}
+	for _, win := range openWindows() {
+		if filepath.Base(win.path) != "events.jsonl" {
+			continue
+		}
+		if tty := win.tty(ctx); tty != "" {
+			add(win.path, win.started, tty)
+		}
+	}
+	others := slices.DeleteFunc(openCopilots(ctx), func(p copilotProcess) bool { return found[sessionID(p.path)] })
+	if len(others) == 0 {
+		return out
+	}
+	// A window learns at the next prompt that its session was changed with /resume, but
+	// the lock moves at once. Do not list the window a second time until then.
+	ours := paneWindows(ctx)
+	for _, p := range others {
+		if _, ok := ours[p.tty]; !ok {
+			add(p.path, p.started, p.tty)
+		}
+	}
+	return out
+}
+
+// copilotProcess is a running Copilot and a session it has open.
+type copilotProcess struct {
+	path    string // transcript of the session
+	pid     int
+	started time.Time // when it opened the session
+	tty     string
+}
+
+// openCopilots finds the sessions open in any Copilot with a terminal, from the
+// inuse.<pid>.lock it keeps in a session's folder. That is not documented, so a new
+// version may stop doing it. A lock is left behind if Copilot is killed.
+func openCopilots(ctx context.Context) []copilotProcess {
+	root, err := copilot.root()
+	if err != nil {
+		return nil
+	}
+	locks, _ := filepath.Glob(filepath.Join(globEscape(root), "*", "inuse.*.lock"))
+	var found []copilotProcess
+	var pids []string
+	for _, lock := range locks {
+		id := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(lock), "inuse."), ".lock")
+		pid, err := strconv.Atoi(id)
+		if err != nil || pid <= 1 || syscall.Kill(pid, 0) != nil {
+			continue
+		}
+		path := filepath.Join(filepath.Dir(lock), "events.jsonl")
+		if _, err := os.Stat(path); err != nil {
+			continue // nothing typed yet
+		}
+		st, err := os.Stat(lock)
+		if err != nil {
+			continue
+		}
+		found = append(found, copilotProcess{path: path, pid: pid, started: st.ModTime()})
+		pids = append(pids, strconv.Itoa(pid))
+	}
+	if len(found) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	// It fails if any of them has just ended, but still prints the others.
+	out, _ := exec.CommandContext(ctx, "ps", "-o", "pid=,tty=,command=", "-p", strings.Join(pids, ",")).Output()
+	ttys := map[int]string{}
+	for line := range strings.Lines(string(out)) {
+		f := strings.Fields(line)
+		// Another program may have been given the number of one that was killed.
+		if len(f) < 3 || strings.HasPrefix(f[1], "?") || !strings.Contains(strings.Join(f[2:], " "), copilot.bin) {
+			continue
+		}
+		if pid, err := strconv.Atoi(f[0]); err == nil {
+			ttys[pid] = "/dev/" + f[1]
+		}
+	}
+	for i := range found {
+		found[i].tty = ttys[found[i].pid]
+	}
+	return slices.DeleteFunc(found, func(p copilotProcess) bool { return p.tty == "" })
+}
+
+// paneWindows finds GoLLuM's windows by the terminals of the panes inside them. Unlike
+// openWindows, it includes those that do not know their session yet.
+func paneWindows(ctx context.Context) map[string]window {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	socks, _ := filepath.Glob(filepath.Join(globEscape(os.TempDir()), "gollum-*", "tmux.sock"))
+	out := map[string]window{}
+	for _, sock := range socks {
+		if !ownFolder(filepath.Dir(sock), os.Getuid()) {
+			continue
+		}
+		ttys, err := exec.CommandContext(ctx, "tmux", "-S", sock, "list-panes", "-a", "-F", "#{pane_tty}").Output()
+		if err != nil {
+			continue // left behind by a crash
+		}
+		for _, tty := range strings.Fields(string(ttys)) {
+			out[tty] = window{sock: sock}
+		}
 	}
 	return out
 }
@@ -413,8 +510,8 @@ const focusScript = `on run argv
 	return "none"
 end run`
 
-// openSession finds a session if it is open right now. An agent that cannot say, or a
-// Copilot started without GoLLuM, counts as not open.
+// openSession finds a session if it is open right now. If the agent cannot say, it
+// counts as not open.
 func openSession(ctx context.Context, a *agent, id string) (liveSession, bool) {
 	s := liveSession{id: id, agent: a}
 	if a == claude {
@@ -436,6 +533,16 @@ func openSession(ctx context.Context, a *agent, id string) (liveSession, bool) {
 				return s, true
 			}
 		}
+	}
+	for _, p := range openCopilots(ctx) {
+		if sessionID(p.path) != id {
+			continue
+		}
+		s.tty = p.tty
+		if w, ok := paneWindows(ctx)[p.tty]; ok {
+			s.tty = w.tty(ctx) // the terminal around the pane
+		}
+		return s, true
 	}
 	return s, false
 }
