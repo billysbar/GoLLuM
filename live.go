@@ -65,7 +65,13 @@ type listing struct {
 
 func (l listing) state() liveState {
 	switch {
-	case l.State == "blocked" || l.Status == "waiting":
+	case l.Status == "waiting":
+		return needsYou
+	case l.State == "blocked":
+		// Claude Code also says this of one that only waits for its first prompt.
+		if claudeTranscript(l.SessionID) == "" {
+			return yourTurn
+		}
 		return needsYou
 	case l.State == "working" || l.Status == "busy":
 		return working

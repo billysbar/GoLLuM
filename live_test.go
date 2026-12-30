@@ -110,6 +110,7 @@ const claudeListing = `[
 {"pid":3,"cwd":"/c","kind":"interactive","startedAt":1767348000000,"sessionId":"asks","name":"asking one","status":"waiting","waitingFor":"permission prompt"},
 {"pid":4,"cwd":"/c","kind":"interactive","startedAt":1767347500000,"sessionId":"behind","name":"behind one","status":"waiting","waitingFor":"permission prompt"},
 {"id":"j1","cwd":"/d","kind":"background","startedAt":1767347000000,"sessionId":"job","name":"job one","state":"blocked"},
+{"id":"j3","cwd":"/d","kind":"background","startedAt":1767346000000,"sessionId":"fresh","name":"fresh one","state":"blocked","status":"idle"},
 {"id":"j2","cwd":"/d","kind":"background","startedAt":1767347000000,"sessionId":"loop","name":"loop one","state":"working","status":"idle"}]`
 
 func names(rows []liveSession) string {
@@ -132,6 +133,8 @@ func TestLook(t *testing.T) {
 `)
 	appendTo(t, filepath.Join(project, "behind.jsonl"),
 		`{"type":"user","cwd":"/c","timestamp":"2026-01-02T09:00:00Z","message":{"content":"tidy"}}`+"\n")
+	appendTo(t, filepath.Join(project, "job.jsonl"),
+		`{"type":"user","cwd":"/d","timestamp":"2026-01-02T09:43:20Z","message":{"content":"deploy"}}`+"\n")
 	copilotWindow(t, dir, "live", copilotAsked, true)
 	copilotWindow(t, dir, "crashed", copilotAsked, false)
 
@@ -142,11 +145,12 @@ func TestLook(t *testing.T) {
 	}
 	want := `0 asking one: Allow Bash: rm old
 0 publish it: Allow: npm publish
-0 job one: 
+0 job one: deploy
 0 behind one: Waiting for: permission prompt
 1 busy one: 
 1 loop one: 
-2 finished one: `
+2 finished one: 
+2 fresh one: `
 	if got := names(rows); got != want {
 		t.Fatalf("got:\n%s", got)
 	}
@@ -262,7 +266,7 @@ func TestLookSharesAnswers(t *testing.T) {
 		return strings.Count(string(b), "\n")
 	}
 	for range 3 {
-		if rows, err := listClaude(context.Background(), time.Minute); err != nil || len(rows) != 6 {
+		if rows, err := listClaude(context.Background(), time.Minute); err != nil || len(rows) != 7 {
 			t.Fatal(len(rows), err)
 		}
 	}
