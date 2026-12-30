@@ -212,12 +212,12 @@ func (m *model) countOthers() tea.Cmd {
 	}
 	m.counting = true
 	own, was, wasIn, noted := sessionID(m.tr.path), m.need, m.where, m.note
-	dirs := []string{m.tr.dir, m.tr.cwd}
+	dirs, begun := []string{m.tr.dir, m.tr.cwd}, m.tr.path != "" // the hook has run
 	if dir, err := os.Getwd(); err == nil {
 		dirs = append(dirs, dir)
 	}
 	return func() tea.Msg {
-		where := m.watch.places.of(context.Background(), dirs...)
+		where := m.watch.places.of(context.Background(), begun, dirs...)
 		if where != wasIn && showPlace(where) != nil {
 			where = wasIn // tried again next time
 		}

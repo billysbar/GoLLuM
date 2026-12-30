@@ -267,7 +267,7 @@ func (o *overviewer) about(w, n int) []string {
 	case at.changed > 0:
 		line += warn.Render(" · " + plural(at.changed, "uncommitted file"))
 	case at.changed < 0:
-		line += dim.Render(" · changes not known, git was slow")
+		line += dim.Render(" · changes not known")
 	}
 	out := []string{ansiCut(line+dim.Render(" · "+tilde(clean(at.top))), w)}
 	if also := o.sharing(s); also != "" {

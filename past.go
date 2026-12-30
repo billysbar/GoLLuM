@@ -77,7 +77,7 @@ func (f *pastFinder) find(ctx context.Context, open map[string]bool, now time.Ti
 
 	notes, _ := loadNotes() // a problem with them is reported with the open sessions
 	for i := range out {
-		out[i].where = f.places.of(ctx, out[i].dirs...)
+		out[i].where = f.places.of(ctx, out[i].begun, out[i].dirs...)
 		out[i].note = notes[out[i].id]
 	}
 	slices.SortStableFunc(out, func(a, b liveSession) int { return b.since.Compare(a.since) })

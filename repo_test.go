@@ -35,7 +35,7 @@ func TestPlaces(t *testing.T) {
 	at := func(want place, dirs ...string) {
 		t.Helper()
 		var ps places // with nothing remembered
-		if got := ps.of(context.Background(), dirs...); got != want {
+		if got := ps.of(context.Background(), true, dirs...); got != want {
 			t.Errorf("%v: got %+v, want %+v", dirs, got, want)
 		}
 	}
@@ -60,21 +60,92 @@ func TestPlaces(t *testing.T) {
 	if _, err := os.Stat(ran); err == nil {
 		t.Error("ran a program named by the repo")
 	}
+	git("config", "--unset", "core.fsmonitor")
+
+	// Nor a filter, by any name, which git runs on a file that has been touched.
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	touch := func(path string) {
+		t.Helper()
+		if err := os.Chtimes(path, time.Time{}, time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("add", ".")
+	git("commit", "-q", "-m", "both")
+	write(filepath.Join(api, ".git", "info", "attributes"), "one filter=a=b.c\n")
+	git("config", "filter.a=b.c.clean", hook)
+	git("config", "filter.a=b.c.required", "true")
+	for _, trusted := range []bool{false, true} {
+		touch(filepath.Join(api, "one"))
+		if p, ok := findPlace(context.Background(), api, trusted); !ok || p.changed != 0 {
+			t.Errorf("trusted %v: %+v", trusted, p)
+		}
+		if _, err := os.Stat(ran); err == nil {
+			t.Errorf("trusted %v: ran a filter named by the repo", trusted)
+		}
+	}
+	touch(filepath.Join(api, "one"))
+	_ = exec.Command("git", "-C", api, "status").Run()
+	if _, err := os.Stat(ran); err != nil {
+		t.Error("the filter never runs, so this shows nothing")
+	}
+	os.Remove(ran)
+	git("config", "--remove-section", "filter.a=b.c")
+
+	// The user's own filters still do.
+	mine := filepath.Join(root, "gitconfig")
+	write(mine, "[filter \"a=b.c\"]\n\tclean = "+hook+"\n")
+	t.Setenv("GIT_CONFIG_GLOBAL", mine)
+	touch(filepath.Join(api, "one"))
+	findPlace(context.Background(), api, true)
+	if _, err := os.Stat(ran); err != nil {
+		t.Error("left out the user's own filter")
+	}
+	os.Remove(ran)
+
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	appendTo(t, filepath.Join(api, "one"), "more")
+	at(place{name: "api", branch: "main", changed: 1, top: api}, api)
+	if p, _ := findPlace(context.Background(), api, false); p.changed != 0 || p.branch != "main" {
+		t.Errorf("looked for changes in a folder nobody trusts yet: %+v", p)
+	}
+	git("commit", "-q", "-a", "-m", "more")
+
+	// A submodule has its own config, and is not looked into.
+	inner := filepath.Join(api, "inner")
+	git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", api, "inner")
+	git("commit", "-q", "-m", "inner")
+	git("-C", inner, "config", "filter.x.clean", hook)
+	write(filepath.Join(api, ".git", "modules", "inner", "info", "attributes"), "one filter=x\n")
+	touch(filepath.Join(inner, "one"))
+	at(place{name: "api", branch: "main", top: api}, api)
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("ran a filter named by a submodule")
+	}
+	_ = exec.Command("git", "-C", api, "status").Run()
+	if _, err := os.Stat(ran); err != nil {
+		t.Error("the submodule's filter never runs, so this shows nothing")
+	}
 	git("checkout", "-q", "--detach")
-	if p, _ := findPlace(context.Background(), api); !strings.HasPrefix(p.branch, "detached at ") {
+	if p, _ := findPlace(context.Background(), api, true); !strings.HasPrefix(p.branch, "detached at ") {
 		t.Errorf("detached: %+v", p)
 	}
 
 	var ps places
-	first := ps.of(context.Background(), tree)
+	first := ps.of(context.Background(), true, tree)
 	appendTo(t, filepath.Join(tree, "new"), "1")
-	if again := ps.of(context.Background(), tree); again != first {
+	if again := ps.of(context.Background(), true, tree); again != first {
 		t.Errorf("asked git again at once: %+v", again)
 	}
-	seen := ps.seen[tree]
+	seen := ps.seen[placeKey{tree, true}]
 	seen.until = time.Time{}
-	ps.seen[tree] = seen
-	if later := ps.of(context.Background(), tree); later.changed != 1 {
+	ps.seen[placeKey{tree, true}] = seen
+	if later := ps.of(context.Background(), true, tree); later.changed != 1 {
 		t.Errorf("never asked git again: %+v", later)
 	}
 }

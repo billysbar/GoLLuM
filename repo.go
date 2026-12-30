@@ -2,9 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"hash/fnv"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -16,7 +20,7 @@ import (
 type place struct {
 	name    string // of the repo, which a worktree shares with its main checkout
 	branch  string // empty outside git
-	changed int    // files with uncommitted changes; -1 if that took too long
+	changed int    // files with uncommitted changes; -1 if git could not say in time
 	top     string // folder that holds the checkout
 }
 
@@ -52,14 +56,18 @@ func (p place) marks() string {
 }
 
 // findPlace asks git about a folder. It is false if that is not in a checkout.
-func findPlace(ctx context.Context, dir string) (place, bool) {
+//
+// A repo's own config can name programs for git to run, and a folder that came from
+// someone else may hold one. So changed files, which need more than reading names, are
+// counted only in a trusted folder: one where an agent has started, as it asks first.
+func findPlace(ctx context.Context, dir string, trusted bool) (place, bool) {
 	ctx, cancel := context.WithTimeout(ctx, placeTimeout)
 	defer cancel()
+	var env []string
 	git := func(args ...string) (string, error) {
 		// Without optional locks, so that this never gets in the way of the agent's git.
-		// A repo's own config can name an fsmonitor to run, and nobody may have said
-		// yet that this folder is trusted.
 		c := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-c", "core.fsmonitor=false", "-C", dir}, args...)...)
+		c.Env = append(append(os.Environ(), "GIT_NO_LAZY_FETCH=1"), env...)
 		c.WaitDelay = time.Second
 		out, err := c.Output()
 		return strings.TrimRight(string(out), "\n"), err
@@ -81,7 +89,15 @@ func findPlace(ctx context.Context, dir string) (place, bool) {
 		}
 	}
 	p.branch = clean(p.branch)
-	if out, err = git("status", "--porcelain"); err != nil {
+	if !trusted {
+		return p, true
+	}
+	// The agent may have gone on to a folder nobody was asked about, so be careful here too.
+	// A submodule has a config of its own, and git would look for changes inside it.
+	if env, err = withoutFilters(git); err == nil {
+		out, err = git("status", "--porcelain", "--ignore-submodules=dirty")
+	}
+	if err != nil {
 		p.changed = -1
 	} else if out != "" {
 		p.changed = strings.Count(out, "\n") + 1
@@ -89,10 +105,46 @@ func findPlace(ctx context.Context, dir string) (place, bool) {
 	return p, true
 }
 
+// withoutFilters is an environment in which git runs no filter that a repo's own config
+// names. The user's own, such as Git LFS, are kept. The names go in the environment, as
+// one with "=" in it would be misread after -c.
+func withoutFilters(git func(...string) (string, error)) ([]string, error) {
+	out, err := git("config", "--show-scope", "--includes", "-z", "--name-only", "--get-regexp", `^filter\.`)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return nil, nil // there are none
+	}
+	if err != nil {
+		return nil, err
+	}
+	n, _ := strconv.Atoi(os.Getenv("GIT_CONFIG_COUNT")) // the user may have set some
+	var env []string
+	seen := map[string]bool{}
+	f := strings.Split(out, "\x00")
+	for i := 0; i+1 < len(f); i += 2 {
+		scope, key := f[i], f[i+1]
+		name := key[:max(strings.LastIndexByte(key, '.'), 0)]
+		if scope != "local" && scope != "worktree" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		for _, off := range [][2]string{{".clean", ""}, {".process", ""}, {".required", "false"}} {
+			env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s%s", n, name, off[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", n, off[1]))
+			n++
+		}
+	}
+	return append(env, fmt.Sprintf("GIT_CONFIG_COUNT=%d", n)), nil
+}
+
 // places remembers what git said for a while. It is safe for concurrent use.
 type places struct {
 	mu   sync.Mutex
-	seen map[string]seenPlace
+	seen map[placeKey]seenPlace
+}
+
+type placeKey struct {
+	dir     string
+	trusted bool
 }
 
 type seenPlace struct {
@@ -101,35 +153,37 @@ type seenPlace struct {
 	until time.Time
 }
 
-func (ps *places) find(ctx context.Context, dir string) (place, bool) {
+func (ps *places) find(ctx context.Context, dir string, trusted bool) (place, bool) {
+	key := placeKey{dir, trusted}
 	ps.mu.Lock()
-	was, ok := ps.seen[dir]
+	was, ok := ps.seen[key]
 	ps.mu.Unlock()
 	start := time.Now()
 	if ok && start.Before(was.until) {
 		return was.place, was.repo
 	}
-	p, repo := findPlace(ctx, dir)
+	p, repo := findPlace(ctx, dir, trusted)
 	took := time.Since(start)
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
 	if ps.seen == nil {
-		ps.seen = map[string]seenPlace{}
+		ps.seen = map[placeKey]seenPlace{}
 	}
-	ps.seen[dir] = seenPlace{p, repo, time.Now().Add(max(placeEvery, placeRest*took))}
+	ps.seen[key] = seenPlace{p, repo, time.Now().Add(max(placeEvery, placeRest*took))}
 	return p, repo
 }
 
 // of finds where a session works, given the folders it may be in, best first. The
 // first one in a checkout wins, as agents wander off into temporary folders and
 // delete worktrees they were in. Without any it is the last folder.
-func (ps *places) of(ctx context.Context, dirs ...string) place {
+// See findPlace for trusted.
+func (ps *places) of(ctx context.Context, trusted bool, dirs ...string) place {
 	var p place
 	for _, dir := range dirs {
 		if dir == "" {
 			continue
 		}
-		if found, ok := ps.find(ctx, dir); ok {
+		if found, ok := ps.find(ctx, dir, trusted); ok {
 			return found
 		}
 		p = place{name: oneLine(clean(filepath.Base(tilde(dir)))), top: dir}

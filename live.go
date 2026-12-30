@@ -39,6 +39,7 @@ type liveSession struct {
 	since  time.Time
 	detail string   // what it waits for, is doing or said last
 	turn   *turn    // the latest; nil before the first prompt
+	begun  bool     // it has a transcript, so its agent has been let into its folder
 	recap  string   // Claude Code's note of where it had got to, if any
 	noted  string   // when that was
 	note   note     // the user's own
@@ -247,7 +248,7 @@ func (w *watcher) look(ctx context.Context, maxAge time.Duration) ([]liveSession
 func (w *watcher) locate(ctx context.Context, rows []liveSession) {
 	var wg sync.WaitGroup
 	for i := range rows {
-		wg.Go(func() { rows[i].where = w.places.of(ctx, rows[i].dirs...) })
+		wg.Go(func() { rows[i].where = w.places.of(ctx, rows[i].begun, rows[i].dirs...) })
 	}
 	wg.Wait()
 }
@@ -409,6 +410,7 @@ func (t *turn) pending() *item {
 // describe fills in what the transcript knows. It copies the turn, because the
 // transcript goes on changing in the background.
 func (s *liveSession) describe(tr *transcript) {
+	s.begun = true
 	s.dirs = append([]string{tr.dir, tr.cwd}, s.dirs...)
 	s.recap, s.noted = tr.recap.text, tr.recapHeading(time.Now())
 	if len(tr.turns) == 0 {
