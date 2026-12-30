@@ -5,8 +5,8 @@
 [![test](https://github.com/billysbar/GoLLuM/actions/workflows/test.yml/badge.svg)](https://github.com/billysbar/GoLLuM/actions/workflows/test.yml)
 
 You have several Claude Code or GitHub Copilot CLI sessions open, in different repos.
-You come back to one and have forgotten what it was for, how far it had got, or which
-repo it is in. GoLLuM is a terminal tool, written in Go, that tells you:
+You want to know what each one is doing, how far it has got, and which one is waiting
+for you. GoLLuM is a terminal tool, written in Go, that tells you:
 
 ![A status bar says that another session needs an answer. F7 lists every open session with its repo, branch and a recap of its goal and next step. A note is written on one, and then F2 opens the history of the current session.](docs/demo.gif)
 
